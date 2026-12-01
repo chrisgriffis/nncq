@@ -66,6 +66,9 @@ def _question(n: int, of: int, title: str, why: str, choices: "list[tuple[str, s
                 return vals[int(a) - 1]
             if a.lower() in vals:
                 return a.lower()
+            yn = {"y": "true", "yes": "true", "n": "false", "no": "false"}
+            if set(vals) == {"true", "false"} and a.lower() in yn:     # yes / no questions take y / n too
+                return yn[a.lower()]
             print(f"      pick 1-{len(vals)} or one of: {', '.join(vals)}")
             continue
         why_not = check(a) if check else ""
@@ -355,9 +358,11 @@ def _pick_profile(found: dict) -> str:
               + f"'new' or a {profiles.ARCHIVE_EXT} file")
 
 
-def _workspace(a, ask: bool) -> "object | None":
-    """Pick, import or create the codebase profile to index (read-only: nncq never writes into the workspace)."""
+def _workspace(a, ask: "bool | None" = None) -> "object | None":
+    """Pick, import or create the codebase profile to index (read-only: nncq never writes into the workspace).
+    ask: prompt (default: when interactive)."""
     from nncq import profiles
+    ask = _interactive(a.yes) if ask is None else ask
     name = a.profile or a.name
     if not name and not a.workspace:
         found = profiles.load_all()
@@ -380,9 +385,10 @@ def main(a) -> int:
         _set_env("NNCQ_MODE", "lite")
     elif full and not asked:       # install.ps1 without -Lite over a lite install: the upgrade (an answer stands)
         _set_env("NNCQ_MODE", "full")
-    for k, v in config.read_env_file().items():     # the process environment still wins, as everywhere (config.py)
-        if v:
-            os.environ.setdefault(k, v)
+    for k, v in config.read_env_file().items():     # what was just written; the real process environment still wins
+        if v and (k not in os.environ or k in config._from_files):     # (config.py), values from files don't
+            os.environ[k] = v
+            config._from_files.add(k)
     lite = config.settings().lite
     if lite:
         print("== mode: lite (no torch, no models, no GPU): keyword search + symbol graph + data cross-reference;"
