@@ -4,7 +4,7 @@
 
 **Semantic search and model maker for your codebase.** A locally indexed, locally served (air-gapped) RAG + AST MCP server, with a UX.
 
-**[Try the live demo at chrisgriffis.rocks](https://chrisgriffis.rocks)**: the dashboard on the bundled sample codebase, read-only, nothing to install. Agents can connect to its MCP endpoint, `https://chrisgriffis.rocks/mcp`.
+**[Try the live demo at demo.nncq.chrisgriffis.co](https://demo.nncq.chrisgriffis.co)**: the dashboard on the bundled sample codebase, read-only, nothing to install. Agents can connect to its MCP endpoint, `https://demo.nncq.chrisgriffis.co/mcp`.
 
 The first page or two is six short briefings; each ends with a link to the chapter that goes deeper.
 
@@ -71,7 +71,7 @@ git clone https://github.com/chrisgriffis/nncq.git; cd nncq
 
 `init` asks a few questions, links your codebase and registers nncq with the agents it finds (Copilot CLI, Claude Code, Visual Studio), skills included. A lite index takes minutes. Then start your agent: it launches nncq itself, there is no service to install, and the network is never used again.
 
-To look before installing: the [live demo](https://chrisgriffis.rocks), or double-click `demo\demo.cmd` (Linux / macOS: `demo/demo.sh`) for the same thing locally, isolated from everything else.
+To look before installing: the [live demo](https://demo.nncq.chrisgriffis.co), or double-click `demo\demo.cmd` (Linux / macOS: `demo/demo.sh`) for the same thing locally, isolated from everything else.
 
 > **Status:** indexing (tree-sitter + profile-declared DSLs, data cross-reference), hybrid search, the graph tools, the UML / SysML model and Model explorer, codebase profiles, the MCP server, the dashboard and the CLI are in and tested; developed against real C++ and Python workspaces and the bundled demo. Not yet: Linux `init.sh`, editor plugins.
 
@@ -442,10 +442,10 @@ git clone https://github.com/chrisgriffis/nncq.git; cd nncq
 
 `demo/orbitkit` is a small, fictional, original codebase made for this: a satellite ground-station toolkit with four C++ libraries, a daemon, tests, Debug / Release configurations and presets, an aarch64 toolchain, a Python tools package, docs, an inheritance hierarchy three levels deep, composition and aggregation, a call chain from `main` to a CRC check, and a deliberate include cycle. Every screenshot in this README is of it.
 
-A read-only copy runs at **https://chrisgriffis.rocks** (the `Dockerfile`, redeployed from master by `.github/workflows/deploy.yml`); its MCP endpoint is `https://chrisgriffis.rocks/mcp`. To point an agent at it, add it as an HTTP MCP server, e.g. in `~/.copilot/mcp-config.json`:
+A read-only copy runs at **https://demo.nncq.chrisgriffis.co** (the `Dockerfile`, redeployed from master by `.github/workflows/deploy.yml`); its MCP endpoint is `https://demo.nncq.chrisgriffis.co/mcp`. To point an agent at it, add it as an HTTP MCP server, e.g. in `~/.copilot/mcp-config.json`:
 
 ```json
-{ "mcpServers": { "nncq-demo": { "type": "http", "url": "https://chrisgriffis.rocks/mcp", "tools": ["*"] } } }
+{ "mcpServers": { "nncq-demo": { "type": "http", "url": "https://demo.nncq.chrisgriffis.co/mcp", "tools": ["*"] } } }
 ```
 
 The first request after a quiet spell takes 10-20 s while the container starts.
