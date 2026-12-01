@@ -1,0 +1,57 @@
+# master -> image on GHCR -> the hosted read-only demo (Azure Container Apps).
+# Repo variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (OIDC federated credential), ACA_APP, ACA_RG.
+# Ships only a tree that was proven on the pusher's machine: `python tools/prove.py --post` puts the bvt/* commit
+# statuses on the pushed commit (or the pull request's head, for a merge); no tests run here.
+name: deploy demo
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  statuses: read
+  pull-requests: read
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: true
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/nncq-demo
+jobs:
+  deploy:
+    if: github.repository == 'chrisgriffis/nncq'     # the public repo only: forks and the private archive never deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: proof (python tools/prove.py --post)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEED: bvt/tests bvt/demo bvt/container
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          for s in "$GITHUB_SHA" $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].head.sha'); do
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$s" --jq .commit.tree.sha)" = "$tree" ] || continue
+            ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$s/status" --jq '[.statuses[]|select(.state=="success")|.context]|join(" ")')
+            missing=$(for c in $NEED; do case " $ok " in *" $c "*) ;; *) echo -n "$c ";; esac; done)
+            [ -z "$missing" ] && { echo "proven on ${s:0:9}"; exit 0; }
+            echo "${s:0:9}: not passed: $missing"
+          done
+          echo "::error::no proof for this tree. On a clean checkout of it: python tools/prove.py --post, then re-run this workflow"
+          exit 1
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }},${{ env.IMAGE }}:latest
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az containerapp update -n "${{ vars.ACA_APP }}" -g "${{ vars.ACA_RG }}" --image "${{ env.IMAGE }}:${{ github.sha }}" -o none
