@@ -424,7 +424,8 @@ def main(a) -> int:
     url = start(r if index else None)
     if url and _interactive(a.yes) and not getattr(a, "no_browser", False):
         import webbrowser
-        webbrowser.open(url)
+        # ?tour=1: the tour plays even where this browser finished it before (an earlier install, the same port)
+        webbrowser.open(url + ("?tour=1" if via_tour and r is None else ""))
     _next(url)
     return 0 if ok else 1
 

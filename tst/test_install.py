@@ -85,7 +85,7 @@ def test_install_ends_on_the_dashboard_tour_not_a_codebase_question(home, monkey
                               dirs=None, index=False, no_sample=True, no_start=False, no_browser=False, agents="",
                               copilot=False)
     assert init.main(a) == 0
-    assert seen == {"r": None, "port": "17002", "opened": "http://x/"}
+    assert seen == {"r": None, "port": "17002", "opened": "http://x/?tour=1"}      # the tour even if this browser saw it
 
 
 def _post(port: int, path: str, headers: dict) -> int:

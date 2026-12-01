@@ -1436,6 +1436,7 @@ addEventListener('keydown',e=>{if(!TOUR.on)return;const k=e.key;if(e.repeat&&k!=
 $('#tbtn').onclick=tourStart;if(!CFG.sample){$('#tbtn').hidden=true;$('#htour').hidden=true}
 TOUR.want=(()=>{if(!CFG.sample)return false;const q=QS.get('tour');if(q==='1')return true;if(q==='0'||CFG.tour==='off'||QS.get('debug')==='1'||QS.has('collapse'))return false;
  if(CFG.hard)return true;const s=localStorage.getItem('nncq.tour');return !s||s==='again'})();
+if(QS.has('tour')){const u=new URLSearchParams(location.search);u.delete('tour');history.replaceState(null,'',location.pathname+(u.toString()?'?'+u:'')+location.hash)}   /* once: a reload doesn't replay it */
 document.addEventListener('click',e=>{const s=e.target.closest('summary');if(s&&!e.target.closest('.tw'))e.preventDefault()},true);new MutationObserver(()=>rzApply($('#answer'))).observe($('#answer'),{childList:true});rzApply();segs();recent();srecent();layout();syncUi();localStorage.removeItem('nncq.mpin');   /* the old pin is gone */
 {const h0=new URLSearchParams(location.hash.slice(1)),m0=(h0.get('m')||'').replace(/^#/,''),s0=h0.get('s')||'';
  const nt=(performance.getEntriesByType('navigation')[0]||{}).type;
