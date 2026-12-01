@@ -381,7 +381,7 @@ ul.tree{list-style:none;margin:0;padding-left:16px}ul.tree.root{padding-left:0}
  <div class="xs" data-i="0" title="drag to resize · double-click to reset"></div>
 
  <section id="right" class="pane xp" data-pane="sym">
-  <div class="ph"><b class="pt">Symbol explorer</b><span class="navb"><a onclick="history.back()" title="back (Alt+←, mouse back)">‹</a><a onclick="history.forward()" title="forward (Alt+→)">›</a></span><div class="seg" id="vtab"><a data-v="hits">Active search</a><a data-v="sym">Symbol</a></div><button class="unf" id="unf-hits">unfilter</button><a id="mlink" href="views" title="show this symbol / file in the Model explorer (UML / SysML diagrams; ctrl-click: on its own page)" style="font-size:12px;color:var(--acc);white-space:nowrap">Model explorer</a><span id="vtitle" class="mono"></span><label class="syncb" title="Sync views: symbol / file selections show their default diagram in the Model explorer, diagram selections reveal their code here, and Back / Forward restore both panes together. Off: each explorer navigates on its own."><input type="checkbox" id="csync">Sync views</label><button class="xc" data-col="sym" title="collapse the Symbol explorer (its strip expands it again)">–</button></div>
+  <div class="ph"><b class="pt">Symbol explorer</b><span class="navb"><a onclick="history.back()" title="back (Alt+←, mouse back)">‹</a><a onclick="history.forward()" title="forward (Alt+→)">›</a></span><div class="seg" id="vtab"><a data-v="hits">Active search</a><a data-v="sym">Symbol</a></div><button class="unf" id="unf-hits">unfilter</button><a id="mlink" href="views" title="show this symbol / file in the Model explorer (UML / SysML diagrams; ctrl-click: on its own page)" style="font-size:12px;color:var(--acc);white-space:nowrap">Model explorer</a><span id="vtitle" class="mono"></span><label class="syncb" title="Sync views (on by default): symbol / file selections show their default diagram in the Model explorer, diagram selections reveal their code here, and Back / Forward restore both panes together. Untick to let each explorer navigate on its own."><input type="checkbox" id="csync">Sync views</label><button class="xc" data-col="sym" title="collapse the Symbol explorer (its strip expands it again)">–</button></div>
   <div class="vb pb" id="vhits" style="padding:0"><div class="empty">Ask something, then pick a file.</div></div>
   <div class="vb" id="vsym" hidden>
    <form class="ph" id="sform" onsubmit="event.preventDefault();findSym($('#sq').value)">
@@ -412,7 +412,7 @@ ul.tree{list-style:none;margin:0;padding-left:16px}ul.tree.root{padding-left:0}
   <li><b>All</b> (easy to miss) browses the whole model as a tree. <b>Filtered</b> lists stored diagrams; click a kind or origin tag to filter by it.</li>
   <li><b>Preview .md</b> / <b>Generate .md</b>: the open diagram as Markdown, on demand: Mermaid with every element linked to its code, for your docs.</li>
   <li>The queue under the minimap shows diagrams being generated: play, pause, stop, eject, or × one.</li></ul>
- <h3>Sync views</h3><p>On: picking a symbol or file shows its diagram, picking a diagram shows its code, and Back / Forward move both panes together. Off: each explorer navigates on its own.</p>
+ <h3>Sync views</h3><p>On by default: picking a symbol or file shows its diagram, picking a diagram shows its code, and Back / Forward move both panes together. Untick it to let each explorer navigate on its own.</p>
  <h3>Keys</h3><ul>
   <li><kbd>h</kbd>, <kbd>/</kbd> or <kbd>?</kbd> this quick reference · <kbd>Esc</kbd> clear a field or close this</li>
   <li><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>→</kbd> back / forward (in Ask: previous / next ask)</li>
@@ -602,11 +602,15 @@ function gpuCard(d){const g=d.gpu||{},u=g.util||0,v=g.mem_total?g.mem_used/g.mem
    <div title="video memory in use (all apps)">${ring([[v,v>.9?'var(--bad)':'var(--t1)']],92,Math.round(v*100)+'%',g.mem_total?`VRAM <b>${(g.mem_used/1024).toFixed(1)}</b> / ${(g.mem_total/1024).toFixed(0)} GB`:'VRAM','')}</div></div>
   <div class="gside"><div class="mods">${Object.entries(d.models||{}).map(([nm,m])=>`<span class="${m.loaded?'on':''}" title="${m.loaded?'loaded on '+esc(m.device)+' · unloads in '+dur(m.unload_in_s/60):'not loaded: loads on the first search'}"><i class="md ${m.loaded?'on':''}"></i>${esc(nm.split(' ')[0])}${m.loaded?'':' <small>off</small>'}</span>`).join('')}</div>
    ${chart(d,'gpu_util','gu','#4cc38a',30,300,100,130,'load')}</div></div></div>`}
-function render(d){last=d;const all=d.repos||[];multi=all.length>1;if(!all.some(r=>r.name===sel))sel=(all.find(r=>!r.sample)||all[0]||{}).name||'';
+function render(d){const prev=last,sel0=sel;last=d;const all=d.repos||[];multi=all.length>1;if(!all.some(r=>r.name===sel))sel=(all.find(r=>!r.sample)||all[0]||{}).name||'';
  /* the sample is in the picker until the first codebase of your own; then only the tour visits it */
  const hasMine=all.some(r=>!r.sample),touring=(()=>{try{return TOUR.on}catch(e){return false}})();
  if(hasMine&&!touring&&all.some(r=>r.sample&&r.name===sel))sel=all.find(r=>!r.sample).name;
  if(sel&&localStorage.getItem('nncq.repo')!==sel)localStorage.setItem('nncq.repo',sel);     /* the Model explorer follows */
+ /* the first codebase of your own: nothing of the sample stays behind (its recent asks and symbols, its panes) */
+ if(prev&&!(prev.repos||[]).some(r=>!r.sample)&&hasMine&&!touring){['nncq.recent','nncq.srecent'].forEach(k=>localStorage.removeItem(k));
+  recent();srecent();if(sel===sel0)clearPanes()}
+ if(prev&&sel0&&sel!==sel0)clearPanes();       /* switched here (the sample leaving the picker): as setRepo does */
  /* on the sample (the tour, screenshots) the status pane and console show nothing of the user's own codebases;
     otherwise their cards, without the sample's */
  const onS=all.some(r=>r.sample&&r.name===sel),own=all.filter(r=>!r.sample).map(r=>`[${r.name}]`);
@@ -1010,9 +1014,9 @@ $('#mlink').addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.
 /* called by the embedded Model explorer (same origin) */
 let restoringM=false;
 /* Sync views: one shared setting (this header, the Model explorer's header, localStorage, the URL) */
-let syncOn=(()=>{const h=new URLSearchParams(location.hash.slice(1));return h.has('sync')?h.get('sync')==='1':localStorage.getItem('nncq.sync')!=='0'})();   /* default on */
+let syncOn=(()=>{const h=new URLSearchParams(location.hash.slice(1));return h.has('sync')?h.get('sync')==='1':localStorage.getItem('nncq.sync2')!=='0'})();   /* default on; only an explicit untick turns it off (nncq.sync2: the old key could be off by accident) */
 function syncUi(){$('#csync').checked=syncOn;try{const c=fr.contentDocument&&fr.contentDocument.querySelector('#csync');if(c)c.checked=syncOn}catch(e){}}
-function setSync(v){if(v===syncOn)return syncUi();syncOn=v;askUi();localStorage.setItem('nncq.sync',v?'1':'0');syncUi();
+function setSync(v){if(v===syncOn)return syncUi();syncOn=v;askUi();localStorage.setItem('nncq.sync2',v?'1':'0');syncUi();
  /* turning it on syncs to the source of the last selection, as if sync had been on then: one history entry */
  if(v){if(LAST&&LAST.src==='model'){setHash({sync:'1'});nncqHost.modelPick({h:LAST.h,...(LAST.code||{})});return}
   const t=LAST&&LAST.src==='sym'?LAST.t:curTarget();const m=t?dhash(t).slice(1):'';setHash({sync:'1',...(m?{m}:{})},true);if(m)mrestore(m)}

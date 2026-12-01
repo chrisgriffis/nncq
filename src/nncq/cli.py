@@ -97,7 +97,7 @@ def cmd_work(a):
 
 def cmd_serve(a):
     from nncq import server
-    server.serve(stdio=a.stdio)
+    server.serve(stdio=a.stdio, handoff=a.handoff)
     return 0
 
 
@@ -315,7 +315,7 @@ def cmd_mcp_config(a):
     http = {"type": "http", "url": url, "tools": ["*"], **({"headers": hdr} if hdr else {})}
     args = [*config.home_args(), "serve", "--stdio"]
     stdio = {"type": "local", "command": exe, "args": args, "tools": ["*"]}
-    print("# Copilot CLI (recommended): ~/.copilot/mcp-config.json  (or: nncq init --copilot)")
+    print("# Copilot CLI (recommended): ~/.copilot/mcp-config.json  (or: nncq install --copilot)")
     print("# Copilot starts nncq over stdio; nncq, its embedding worker and the dashboard exit with Copilot.")
     _p({"mcpServers": {"nncq": stdio}})
     print("\n# VS Code: .vscode/mcp.json")
@@ -374,7 +374,7 @@ def _doctor_models(line):
     except Exception as e:
         line(False, "torch", str(e))
     miss = models.models_present()
-    line(not miss, "models", "present" if not miss else f"missing {miss}: nncq init")
+    line(not miss, "models", "present" if not miss else f"missing {miss}: nncq install")
 
 
 # ------------------------------------------------------------------ parser
@@ -385,19 +385,22 @@ def main(argv: list[str] | None = None) -> int:
                                                "folder; the bundled demo is demo/)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("init", help="first-time setup: .env, models, parsers, workspace, Copilot config")
+    p = sub.add_parser("install", aliases=["init"], help="first-time setup, as a short questionnaire: settings, models, "
+                       "parsers, codebase, agents; then starts the server and opens the dashboard")
     p.add_argument("--seed-models", default="", help="HF hub cache that already has the models (copy, don't download)")
     p.add_argument("--yes", action="store_true", help="accept defaults")
     p.add_argument("--workspace", default="", help="workspace root to index (read-only)")
     p.add_argument("--dirs", default=None, help="code subfolders, comma-separated (empty = everything)")
     p.add_argument("--name", default="", help="profile / index name (default: folder name)")
     p.add_argument("--profile", default="", help="use this existing profile (profiles/<name>)")
-    p.add_argument("--index", action="store_true", help="start indexing at the end")
+    p.add_argument("--index", action="store_true", help="index the codebase at the end (in the background server)")
+    p.add_argument("--no-start", action="store_true", help="don't start the background server at the end")
+    p.add_argument("--no-browser", action="store_true", help="don't open the dashboard at the end")
     p.add_argument("--no-sample", action="store_true", help="don't build the bundled sample codebase's index (the tour's)")
     p.add_argument("--copilot", action="store_true", help="same as --agents copilot")
     p.add_argument("--agents", default="", help="set up these agents without asking: copilot,claude,vs")
     p.add_argument("--lite", action="store_true", help="lite mode: no torch, no models, no GPU (keyword + graph)")
-    p.add_argument("--full", action="store_true", help="full mode, also over a lite install (init.ps1 without -Lite)")
+    p.add_argument("--full", action="store_true", help="full mode, also over a lite install (install.ps1 without -Lite)")
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("agents", help="set up agents: MCP server + nncq-user skill (Copilot CLI, Claude Code, VS)")
@@ -427,6 +430,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("serve", help="run the MCP server in the foreground")
     p.add_argument("--stdio", action="store_true")
+    p.add_argument("--handoff", action="store_true", help="background mode (what install starts): hand the port to "
+                                                          "the first agent that starts nncq over stdio")
     p.set_defaults(fn=cmd_serve)
 
     for name, fn, h in (("start", cmd_start, "start the shared HTTP MCP server in the background"),

@@ -4,7 +4,7 @@ A self-contained nncq home with a small, fictional, original codebase to try nnc
 ground-station toolkit (four C++ libraries, a daemon, tests, CMake presets, an aarch64 toolchain, a Python tools
 package, a three-level inheritance hierarchy, a call chain from `main` to a CRC check, a deliberate include cycle).
 
-Don't want to install anything? The same demo runs read-only at **https://chrisgriffis.rocks**.
+Don't want to install anything? The same demo runs read-only at **https://demo.nncq.chrisgriffis.co**.
 
 ## Run it
 
@@ -31,8 +31,8 @@ Options (passed through to `run.py`): `--fresh` (re-parse and re-seed), `--no-se
 (index and seed, then exit).
 
 Every other nncq home shows orbitkit too, read-only, on this home's index: the guided tour always runs on it.
-`nncq init` (and the server, when it is still missing) builds it in the background with `run.py --prepare`
-(log: `cache/logs/prepare.log`); `nncq init --no-sample` skips that.
+`nncq install` (and the server, when it is still missing) builds it in the background with `run.py --prepare`
+(log: `cache/logs/prepare.log`); `nncq install --no-sample` skips that.
 
 ## Layout
 

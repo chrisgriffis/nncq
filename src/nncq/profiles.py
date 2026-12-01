@@ -202,7 +202,7 @@ def get(name: str) -> Profile | None:
     return load_all().get(name)
 
 
-# ---------------------------------------------------------------- writing (nncq init / nncq profile new)
+# ---------------------------------------------------------------- writing (nncq install / nncq profile new)
 
 def _q(s: str) -> str:
     return "'" + s.replace("'", "") + "'" if "'" not in s else '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'

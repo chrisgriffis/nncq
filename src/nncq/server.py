@@ -11,6 +11,8 @@ that socket. Everything lives in the MCP process: when the client exits (stdin c
 worker and exits, taking the dashboard with it; the worker also exits by itself if its parent disappears.
 Other stdio copies answer queries only and take over the port if the owner goes away.
 HTTP (`nncq serve` / `nncq start`): a standalone server for several clients; MCP at /mcp, dashboard at /.
+Background (`nncq serve --handoff`, what `nncq install` starts at the end): an HTTP server that keeps the dashboard
+up until an agent starts nncq over stdio; that stdio copy asks it to leave (POST /handoff) and takes the port over.
 
 Every tool runs in a worker thread with its own read connection, so a slow query never blocks others,
 and every answer passes through health.annotate (index_state appears only when something is degraded).
@@ -854,14 +856,9 @@ def _owner_desc() -> str:
 
 def _holder(port: int) -> str:
     """Who holds the port: another nncq answers /health with its pid and mode; anything else is some other program."""
-    import urllib.request
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as r:
-            h = json.loads(r.read())
-        if isinstance(h, dict) and "pid" in h and "mode" in h:
-            return f"another nncq (pid {h['pid']}, {h['mode']}, dashboard http://127.0.0.1:{port}/)"
-    except Exception:
-        pass
+    h = _health_of(port)
+    if h:
+        return f"another nncq (pid {h['pid']}, {h['mode']}, dashboard http://127.0.0.1:{port}/)"
     return "another program, not nncq"
 
 
@@ -998,6 +995,10 @@ def _bind(host: str, port: int) -> socket.socket | None:
     sock = socket.socket(fam, socket.SOCK_STREAM)
     if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    elif os.name != "nt":
+        # POSIX: a port whose last owner just left (handoff) is in TIME_WAIT for a minute and bind would fail; this
+        # still refuses a second listener, so the socket stays the single-owner lock. (On Windows it would not.)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((host, port))
         sock.listen(128)
@@ -1030,13 +1031,62 @@ def _health_route():
 
     async def health_route(request):
         return JSONResponse({"ok": True, "pid": os.getpid(), "mode": _info["mode"], "owner": _owner.is_set(),
-                             "repos": list(repos.load())})
+                             "repos": list(repos.load()),
+                             **({} if config.settings().public else {"home": str(config.HOME.resolve())})})
     return Route("/health", health_route)
+
+
+def _handoff_route():
+    """Background mode only: a stdio MCP server that wants the port asks this one to leave."""
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    async def handoff(request):
+        if (request.client.host if request.client else "") not in ("127.0.0.1", "::1", "localhost"):
+            return JSONResponse({"error": "loopback only"}, status_code=403)
+        # a custom header: a web page can't send it cross-origin without a CORS preflight, which this never answers
+        if request.headers.get("x-nncq-handoff") != "1":
+            return JSONResponse({"error": "missing X-NNCQ-Handoff"}, status_code=400)
+
+        def leave():
+            time.sleep(0.3)                     # let the answer go out first
+            _log(f"handoff: an MCP client's nncq takes over port {config.settings().port}; exiting (pid {os.getpid()})")
+            _shutdown()
+            os._exit(0)
+        threading.Thread(target=leave, daemon=True, name="handoff").start()
+        return JSONResponse({"ok": True, "pid": os.getpid()})
+    return Route("/handoff", handoff, methods=["POST"])
+
+
+def _health_of(port: int) -> dict:
+    """Another nncq's /health on this port, {} when there is none."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/health")
+        with urllib.request.urlopen(req, timeout=5) as r:
+            h = json.loads(r.read())
+        return h if isinstance(h, dict) and "pid" in h and "mode" in h else {}
+    except Exception:
+        return {}
+
+
+def _ask_handoff(port: int) -> bool:
+    """stdio: the port is held by a background nncq (started by `nncq install`): ask it to leave. True when it agreed."""
+    import urllib.request
+    tok = config.settings().token
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/handoff", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json", "X-NNCQ-Handoff": "1",
+                                          **({"Authorization": f"Bearer {tok}"} if tok else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return bool(json.loads(r.read()).get("ok"))
+    except Exception:
+        return False
 
 
 def _uvicorn(app, sock: socket.socket) -> None:
     import uvicorn
-    cfg = uvicorn.Config(app, log_level="warning", lifespan="on" if _info["mode"] == "http" else "off")
+    cfg = uvicorn.Config(app, log_level="warning", lifespan="off" if _info["mode"] == "stdio" else "on")
     uvicorn.Server(cfg).run(sockets=[sock])
 
 
@@ -1093,6 +1143,17 @@ def _claim_loop() -> None:
         if sock is not None:
             _become_owner(sock)
             return
+        h = _health_of(s.port)
+        if h.get("mode") == "background" and h.get("home") == str(config.HOME.resolve()) and _ask_handoff(s.port):
+            _log(f"handoff: the background nncq (pid {h['pid']}) is leaving port {s.port}; taking over")
+            for _ in range(60):                 # it exits within a second; give it 30 s
+                if _stop.wait(0.5):
+                    return
+                sock = _bind(s.host, s.port)
+                if sock is not None:
+                    _become_owner(sock)
+                    return
+            _log(f"handoff: port {s.port} still held after 30 s")
         if not announced:
             who = _info["holder"] = _holder(s.port)
             if who.startswith("another nncq"):
@@ -1170,11 +1231,14 @@ def _serve_stdio(mcp: FastMCP) -> None:
         os._exit(0)                 # daemon threads, watchers, the web server: all gone with the process
 
 
-def serve(stdio: bool = False) -> None:
+def serve(stdio: bool = False, handoff: bool = False) -> None:
+    """handoff: background mode (`nncq install` starts it): yields the port to the first stdio MCP server that asks."""
     s = config.settings()
     if not config.is_loopback(s.host) and not s.token and not s.public:
         raise SystemExit("NNCQ_TOKEN is required when NNCQ_HOST is not loopback (or NNCQ_PUBLIC=1 for a read-only demo)")
-    _info["mode"] = "stdio" if stdio else "http"
+    if handoff and (stdio or not config.is_loopback(s.host) or s.public):
+        raise SystemExit("--handoff is for a local HTTP server only (not --stdio, NNCQ_PUBLIC or a non-loopback host)")
+    _info["mode"] = "stdio" if stdio else "background" if handoff else "http"
     mcp = build(stdio)
     if stdio:
         _serve_stdio(mcp)
@@ -1190,8 +1254,8 @@ def serve(stdio: bool = False) -> None:
     from nncq import dashboard
     from nncq.uml import web as uml_web
     app = mcp.streamable_http_app()
-    app.router.routes.extend([_health_route(), *uml_web.routes(web_tool), *dashboard.routes(snapshot, control,
-                                                                                            web_tool)])
+    app.router.routes.extend([_health_route(), *([_handoff_route()] if handoff else []), *uml_web.routes(web_tool),
+                              *dashboard.routes(snapshot, control, web_tool)])
     print(f"nncq MCP server on {_info['mcp_url']}, dashboard {_info['dashboard']}", flush=True)
     try:
         _uvicorn(_token_gate(app, s.token), sock)

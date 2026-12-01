@@ -1,4 +1,4 @@
-# nncq codebase profile. Copy this folder to profiles/<name>/ (or let `nncq init` / `nncq profile new` write it).
+# nncq codebase profile. Copy this folder to profiles/<name>/ (or let `nncq install` / `nncq profile new` write it).
 # profiles/* is git-ignored except this template: real profiles name private repos, paths and formats.
 # One profile = one workspace = one index (cache/db/<name>/index.db).
 

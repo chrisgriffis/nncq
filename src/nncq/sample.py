@@ -1,7 +1,7 @@
 """The bundled sample codebase (demo/orbitkit, a fictional ground-station toolkit) for the guided tour.
 
 Every home shows it read-only on the demo home's index (repos.sample). demo/run.py --prepare builds that index and
-seeds its model; `nncq init` starts it in the background right after the parsers are in place, and the server that
+seeds its model; `nncq install` starts it in the background right after the parsers are in place, and the server that
 owns the dashboard starts it too when the sample is still missing (an install that predates it). It runs quietly:
 no window, output in demo/cache/logs/prepare.log.
 """
