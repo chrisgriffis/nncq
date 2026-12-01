@@ -452,21 +452,25 @@ def start(r=None) -> str:
     if s:
         print(f"   already running ({s.get('mode', 'http')}, pid {s['pid']})")
     else:
+        home = str(config.HOME.resolve())
         p = sysutil.spawn([sys.executable, "-m", "nncq", *config.home_args(), "serve", "--handoff"],
                           config.LOG_DIR / "server.log", detach=True)
         h: dict = {}
         for _ in range(240):                    # full mode loads torch first: allow 2 min
+            if p.poll() is not None:            # it left (port taken): whatever answers there is not ours
+                h = {}
+                break
             try:
                 h = _api(url, "health", timeout=2)
-                if h.get("pid"):
+                if h.get("pid") and h.get("home") == home:
                     break
+                h = {}                          # another install's nncq on this port: wait for ours (or its exit)
             except Exception:
                 pass
-            if p.poll() is not None:
-                break
             time.sleep(0.5)
         if not h.get("pid"):
-            print(f"!! the server did not start (log: {config.LOG_DIR / 'server.log'}); later: .venv\\Scripts\\nncq start")
+            print(f"!! the server did not start (log: {config.LOG_DIR / 'server.log'}); is port "
+                  f"{config.settings().port} taken? Set NNCQ_PORT in {config.ENV_FILE}, then .venv\\Scripts\\nncq start")
             if r is not None:
                 cli.main(["index", "--name", r.name])
             return ""

@@ -1031,7 +1031,8 @@ def _health_route():
 
     async def health_route(request):
         return JSONResponse({"ok": True, "pid": os.getpid(), "mode": _info["mode"], "owner": _owner.is_set(),
-                             "repos": list(repos.load())})
+                             "repos": list(repos.load()),
+                             **({} if config.settings().public else {"home": str(config.HOME.resolve())})})
     return Route("/health", health_route)
 
 
@@ -1143,7 +1144,7 @@ def _claim_loop() -> None:
             _become_owner(sock)
             return
         h = _health_of(s.port)
-        if h.get("mode") == "background" and _ask_handoff(s.port):
+        if h.get("mode") == "background" and h.get("home") == str(config.HOME.resolve()) and _ask_handoff(s.port):
             _log(f"handoff: the background nncq (pid {h['pid']}) is leaving port {s.port}; taking over")
             for _ in range(60):                 # it exits within a second; give it 30 s
                 if _stop.wait(0.5):

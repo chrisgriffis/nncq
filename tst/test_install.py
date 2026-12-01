@@ -107,10 +107,12 @@ def test_background_server_hands_the_port_to_an_agents_stdio_copy(tmp_path):
         for _ in range(120):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
-                    if json.loads(r.read()).get("mode") == "background":
+                    h = json.loads(r.read())
+                    if h.get("mode") == "background":
                         break
             except OSError:
                 time.sleep(0.5)
+        assert h["home"] == str(tmp_path.resolve())             # agents of another install on this port leave it be
         assert _post(port, "/handoff", {}) == 400               # a web page can't send the header cross-origin
         assert bg.poll() is None
         p = subprocess.run([sys.executable, str(ROOT / "tools" / "check_handoff.py"), "--home", str(tmp_path)],
