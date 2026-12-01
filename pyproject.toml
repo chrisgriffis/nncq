@@ -3,7 +3,7 @@ name = "nncq"
 version = "0.1.0"
 description = "No-net code query: fully local hybrid code search + symbol graph over MCP, using NVIDIA Nemotron embed/rerank."
 requires-python = ">=3.11,<3.14"
-# torch is installed by install.ps1 from the CUDA wheel index (pip can't pick the CUDA build from here).
+# torch is installed by install.cmd (tools/install.ps1) from the CUDA wheel index (pip can't pick the CUDA build from here).
 # Core = lite mode: keyword search, symbol graph, data cross-reference. No torch, no models, no GPU.
 dependencies = [
   "numpy>=2.0",
@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Full profile: embeddings + reranker. torch itself comes from install.ps1 (CUDA wheel index).
+# Full profile: embeddings + reranker. torch itself comes from install.cmd (CUDA wheel index).
 gpu = [
   "transformers==5.7.0",
   "sentence-transformers==5.4.1",

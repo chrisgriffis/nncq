@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-
     && echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' > /etc/chromium.d/no-sandbox
 COPY tools/screens.py tools/readme_pdf.py ./tools/
 COPY docs/img ./docs/img
-RUN python -c "from nncq import init, readme; init.assets(); r = readme.page(); assert 'html' in r, r"
+RUN python -c "from nncq import install, readme; install.assets(); r = readme.page(); assert 'html' in r, r"
 
 FROM base
 COPY tools/readme_pdf.py ./tools/

@@ -107,8 +107,8 @@ def run(a, url: str, config) -> int:
             webbrowser.open(url + START)
         return 0
 
-    from nncq import init
-    init.assets()           # parsers + pinned Mermaid build (what `nncq install` fetches); no-op once present
+    from nncq import install
+    install.assets()           # parsers + pinned Mermaid build (what `nncq install` fetches); no-op once present
     print(f"== indexing {HERE / REPO}")
     if subprocess.call(nncq("index", "--name", REPO, "--no-embed", *(["--fresh"] if a.fresh else []))):
         return 1

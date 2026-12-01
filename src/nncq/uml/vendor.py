@@ -1,4 +1,4 @@
-"""A pinned Mermaid build for the dashboard, fetched once (by `nncq init` / `nncq uml init`) into
+"""A pinned Mermaid build for the dashboard, fetched once (by `nncq install` / `nncq uml init`) into
 cache/tools/mermaid/<version>/ and verified by sha256; the dashboard serves it locally, so diagrams render with
 no network. Without it the dashboard shows ASCII + Mermaid text instead."""
 from __future__ import annotations

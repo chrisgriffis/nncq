@@ -412,7 +412,7 @@ def _answers(monkeypatch, *xs):
 
 
 def test_init_new_profile_takes_a_pasted_quoted_path_and_asks_for_its_name(prof, tmp_path, monkeypatch):
-    from nncq import init, profiles
+    from nncq import install as init, profiles
     _answers(monkeypatch, str(tmp_path / "nope"), f'  "{prof}"  ', "acme", "bad name!", "ws1", "Acme game", "", "", "")
     r = init.profile_wizard("", "", ask=True)
     p = profiles.get("ws1")
@@ -422,7 +422,7 @@ def test_init_new_profile_takes_a_pasted_quoted_path_and_asks_for_its_name(prof,
 def test_init_imports_an_exported_profile_and_asks_where_its_workspace_is(prof, tmp_path, monkeypatch):
     import shutil
     import types
-    from nncq import init, profiles
+    from nncq import install as init, profiles
     src = config.PROFILES_DIR / "acme" / "profile.toml"
     src.write_text(src.read_text(encoding="utf-8").replace(prof.as_posix(), "Z:/elsewhere/acme"), encoding="utf-8")
     f = profiles.export("acme")
