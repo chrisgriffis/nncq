@@ -1,4 +1,4 @@
-"""Proof that a commit works, from the machine of whoever pushes it: no CI minutes. Runs the checks, prints a report,
+"""Proof that a commit works: on GitHub's runners (.github/workflows/prove.yml) or on your own machine. Runs the checks, prints a report,
 and with --post puts the results on GitHub as commit statuses (and the report as a comment on the commit's pull
 requests). The deploy workflow only ships a tree that carries the required ones (.github/workflows/deploy.yml).
 
@@ -10,7 +10,7 @@ requests). The deploy workflow only ships a tree that carries the required ones 
   bvt/tests           pytest                                                                   required
   bvt/demo            tools/bvt.py on the bundled demo (this checkout, a free port)            required
   bvt/container       the image the deploy ships: docker build, run, tools/bvt.py against it   required
-  bvt/install-lite    tools/bvt_install.py: install.ps1 -Lite in a fresh clone                    opt-in
+  bvt/install-lite    tools/bvt_install.py: install.cmd -Lite in a fresh clone                    opt-in
   bvt/install-cpu     ... upgraded in place to full on CPU torch                               opt-in
   bvt/install-gpu     ... a fresh full install on CUDA (needs an NVIDIA GPU)                   opt-in
 
@@ -218,7 +218,7 @@ def main() -> int:
     res: dict = {}
     for s in steps:
         if s == "install" and os.name != "nt":
-            print("SKIP install: install.ps1 is Windows-only")
+            print("SKIP install: install.cmd is Windows-only")
             continue
         got = globals()[f"step_{s}"]()
         for ctx, (ok, msg, dt) in got.items():

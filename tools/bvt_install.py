@@ -1,4 +1,4 @@
-"""Install verification: install.ps1 for real, in throwaway clones of the committed HEAD, the way a new user runs it.
+"""Install verification: install.cmd for real, in throwaway clones of the committed HEAD, the way a new user runs it.
 
     python tools/bvt_install.py                      lite, then upgrade it in place to CPU full, then a fresh GPU
                                                      full install (skipped without an NVIDIA GPU)
@@ -13,7 +13,7 @@ Per install: init's exit code, .env, doctor, the agents' configs, indexing a wor
 non-ASCII letters, an MCP client over stdio (what an agent does: handshake, tools, ask; the server exits with it),
 the HTTP server (start, a second start, a second serve, the dashboard tour and play-through via tools/bvt.py, status
 from another folder, stop), a port held by another program, re-running init, and removing the folder (nothing left
-running). Windows only (install.ps1); the Linux side is the container (tools/prove.py).
+running). Windows only (install.cmd); the Linux side is the container (tools/prove.py).
 Exit code 0 when everything passes; --json writes the results."""
 from __future__ import annotations
 
@@ -97,14 +97,13 @@ class Install:
             return -1, f"timed out after {timeout:.0f}s: {(e.stdout or b'')[-400:]!r}"
 
     def init(self, *flags: str, timeout: float = 3600, start: bool = False):
-        """install.ps1 with flags; -NoStart unless start (the checks below start servers themselves)."""
+        """install.cmd with flags; -NoStart unless start (the checks below start servers themselves)."""
         seed = ROOT / "cache" / "models" / "hf"
         if self.shim and "-Lite" not in flags and seed.is_dir():
             flags = (*flags, "-SeedModels", str(seed))
         if not start:
             flags = (*flags, "-NoStart")
-        return self.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.dir / "install.ps1"),
-                         *flags], timeout=timeout)
+        return self.run([str(self.dir / "install.cmd"), *flags], timeout=timeout)
 
     def cli(self, *args: str, timeout: float = 600, cwd: Path | None = None):
         return self.run([str(self.nncq), *args], timeout=timeout, cwd=cwd)
@@ -302,7 +301,7 @@ def scenario_lite(ins: Install, ws: Path) -> bool:
     ins.name = scn = "lite"
     t0 = time.time()
     rc, out = ins.init("-Lite", "-Yes", "-Agents", "copilot,claude,vs")
-    if not check(scn, "install.ps1 -Lite (fresh clone)", rc == 0, out[-1500:], t0):
+    if not check(scn, "install.cmd -Lite (fresh clone)", rc == 0, out[-1500:], t0):
         return False
     e = ins.env_file()
     check(scn, ".env written: lite, default port", e.get("NNCQ_MODE") == "lite" and e.get("NNCQ_PORT") == "16627",
@@ -311,19 +310,18 @@ def scenario_lite(ins: Install, ws: Path) -> bool:
     doctor(ins, "lite")
     agents(ins)
     rc, out = ins.init("-Lite", "-Yes", "-Agents", "copilot,claude,vs", timeout=600)
-    check(scn, "install.ps1 again: keeps .env, agents already configured", rc == 0 and "keeping" in out
+    check(scn, "install.cmd again: keeps .env, agents already configured", rc == 0 and "keeping" in out
           and "already configured" in out, out[-800:])
     rc, out = ins.init("-Lite", "-Yes", "-Python", str(ins.dir / "no such python.exe"), timeout=120)
-    check(scn, "install.ps1 with a Python that isn't there fails", rc != 0, out[-400:])
+    check(scn, "install.cmd with a Python that isn't there fails", rc != 0, out[-400:])
     # a py launcher without the wanted versions writes to stderr and exits non-zero; under Windows PowerShell 5.1
-    # with ErrorActionPreference=Stop that used to kill init.ps1 before it looked at PATH
+    # with ErrorActionPreference=Stop that used to kill the installer before it looked at PATH
     shim = ins.dir / "cache" / "tmp" / "pyshim"
     shim.mkdir(parents=True, exist_ok=True)
     (shim / "py.cmd").write_text("@echo No suitable Python runtime found 1>&2\r\n@exit /b 103\r\n", encoding="ascii")
-    rc, out = ins.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ins.dir / "init.ps1"),
-                       "-Lite", "-Yes", "-EnvOnly"], timeout=600,     # the old name: forwards to install.ps1
+    rc, out = ins.run([str(ins.dir / "install.cmd"), "-Lite", "-Yes", "-EnvOnly"], timeout=600,
                       env=dict(ins.env, PATH=f"{shim}{os.pathsep}{Path(getattr(sys, '_base_executable', sys.executable)).parent}{os.pathsep}{ins.env.get('PATH', '')}"))
-    check(scn, "init.ps1 (-> install.ps1) survives a py launcher without 3.11-3.13 (falls back to PATH)",
+    check(scn, "install.cmd survives a py launcher without 3.11-3.13 (falls back to PATH)",
           rc == 0 and "== base python" in out, out[-800:])
     index_workspace(ins, ws, False)
     mcp_stdio(ins, False)
@@ -336,14 +334,14 @@ def scenario_lite(ins: Install, ws: Path) -> bool:
 def scenario_full(ins: Install, ws: Path, mode: str, upgrade: bool) -> bool:
     ins.name = scn = mode
     t0 = time.time()
-    flags = ("-Cpu",) if mode == "cpu" else ()
+    flags = ("-Cpu",) if mode == "cpu" else ("-Full",)
     if upgrade:
         rc, out = ins.cli("status", "--repo", REPO)
         before = re.search(r'"indexed_at":\s*"([^"]*)"', out)
         wait(lambda: not ins.processes(), 120, 2)      # pip can't replace files a running nncq holds
     rc, out = ins.init(*flags, "-Yes")
-    what = f"install.ps1 {' '.join(flags) or '(full, CUDA)'}" + (" over the lite install (upgrade in place)" if upgrade
-                                                              else " (fresh clone)")
+    what = f"install.cmd {' '.join(flags)}" + (" over the lite install (upgrade in place)" if upgrade
+                                               else " (fresh clone)")
     if not check(scn, what, rc == 0, out[-1500:], t0):
         return False
     e = ins.env_file()
@@ -366,7 +364,7 @@ def scenario_full(ins: Install, ws: Path, mode: str, upgrade: bool) -> bool:
     http_server(ins, 30 if mode == "cpu" else 3)
     t0 = time.time()
     rc, out = ins.init(*flags, "-Yes", timeout=900)
-    check(scn, "install.ps1 again: nothing to download", rc == 0 and "models: present" in out, out[-600:], t0)
+    check(scn, "install.cmd again: nothing to download", rc == 0 and "models: present" in out, out[-600:], t0)
     return True
 
 
@@ -387,7 +385,7 @@ def main() -> int:
     ap.add_argument("--json", type=Path, help="write the results here")
     a = ap.parse_args()
     if os.name != "nt":
-        raise SystemExit("install.ps1 is Windows-only; on Linux the container is the install (tools/prove.py)")
+        raise SystemExit("install.cmd is Windows-only; on Linux the container is the install (tools/prove.py)")
     modes = [m.strip() for m in a.modes.split(",") if m.strip()]
     if "gpu" in modes and not gpu():
         print("SKIP [gpu] no NVIDIA GPU here (nvidia-smi)")

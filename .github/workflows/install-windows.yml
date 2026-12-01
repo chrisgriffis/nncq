@@ -1,9 +1,9 @@
-# The Windows installer, for real, in Windows PowerShell 5.1 (what `.\install.ps1` runs in): the one part of nncq the
+# The Windows installer, for real, in Windows PowerShell 5.1 (what install.cmd runs it in): the one part of nncq the
 # Linux container (tools/prove.py) cannot exercise. Pull requests that touch the installer or the server lifecycle.
 name: install (windows)
 on:
   pull_request:
-    paths: [install.ps1, init.ps1, pyproject.toml, "src/nncq/**", tools/check_handoff.py, .github/workflows/install-windows.yml]
+    paths: [install.cmd, tools/install.ps1, pyproject.toml, "src/nncq/**", tools/check_handoff.py, .github/workflows/install-windows.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,11 +19,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: parse install.ps1 / init.ps1 in Windows PowerShell 5.1
+      - name: parse tools/install.ps1 in Windows PowerShell 5.1
         shell: powershell
         run: |
           "PowerShell $($PSVersionTable.PSVersion)"
-          foreach ($f in "install.ps1", "init.ps1") {
+          foreach ($f in @("tools\install.ps1")) {
             $err = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$err)
             if ($err) { $err | ForEach-Object { "$f : $_" }; exit 1 }
@@ -32,11 +32,11 @@ jobs:
           New-Item -ItemType Directory -Force pyshim | Out-Null
           Set-Content pyshim\py.cmd -Value "@echo No suitable Python runtime found 1>&2`r`n@exit /b 103" -Encoding ascii
 
-      - name: a py launcher without 3.11-3.13 (used to kill the script, NativeCommandError) -> python on PATH; init.ps1 forwards
+      - name: a py launcher without 3.11-3.13 (used to kill the script, NativeCommandError) -> python on PATH
         shell: cmd
         run: |
           set "PATH=%CD%\pyshim;%PATH%"
-          powershell -NoProfile -ExecutionPolicy Bypass -File init.ps1 -Lite -Yes -EnvOnly > out.txt 2>&1
+          call install.cmd -Lite -Yes -EnvOnly > out.txt 2>&1
           set rc=%ERRORLEVEL%
           type out.txt
           if not "%rc%"=="0" exit /b 1
@@ -48,7 +48,7 @@ jobs:
           robocopy . ..\fresh /E /XD .venv cache pyshim /NFL /NDL /NJH /NJS /NP > nul
           if %ERRORLEVEL% GEQ 8 exit /b 1
           set "PATH=%CD%\pyshim;C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
-          powershell -NoProfile -ExecutionPolicy Bypass -File ..\fresh\install.ps1 -Lite -Yes -EnvOnly > out.txt 2>&1
+          call ..\fresh\install.cmd -Lite -Yes -EnvOnly > out.txt 2>&1
           set rc=%ERRORLEVEL%
           type out.txt
           if not "%rc%"=="0" exit /b 1
@@ -58,7 +58,7 @@ jobs:
       - name: install -> background server -> an agent's stdio copy takes it over
         shell: cmd
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Lite -Yes || exit /b 1
+          call install.cmd -Lite -Yes || exit /b 1
           .venv\Scripts\python tools\check_handoff.py || exit /b 1
 
       - name: install again over a running background server (stops it before pip, starts it again)
@@ -66,7 +66,7 @@ jobs:
         run: |
           start "" /b .venv\Scripts\nncq serve --handoff
           ping -n 20 127.0.0.1 > nul
-          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Lite -Yes > out.txt 2>&1
+          call install.cmd -Lite -Yes > out.txt 2>&1
           set rc=%ERRORLEVEL%
           type out.txt
           if not "%rc%"=="0" exit /b 1

@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from nncq import config, init
+from nncq import config
+from nncq import install as init
 
 ROOT = Path(__file__).resolve().parents[1]
 

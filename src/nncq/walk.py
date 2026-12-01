@@ -37,7 +37,7 @@ def rg_exe() -> str:
     for c in (Path(sys.executable).parent / "rg.exe", Path(sys.executable).parent / "rg"):
         if c.exists():
             return str(c)
-    raise RuntimeError(f"ripgrep not found next to {sys.executable} (re-run install.ps1; nncq only uses its own venv)")
+    raise RuntimeError(f"ripgrep not found next to {sys.executable} (run install.cmd again; nncq only uses its own venv)")
 
 
 def _p4ignore_to_gitignore(text: str) -> str:

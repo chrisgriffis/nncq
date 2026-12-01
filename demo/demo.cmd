@@ -5,7 +5,7 @@ setlocal
 set "PY=%~dp0..\.venv\Scripts\python.exe"
 if not exist "%PY%" (
   echo == first run: installing nncq into %~dp0..\.venv [lite]
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\install.ps1" -Lite -EnvOnly
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\tools\install.ps1" -Lite -EnvOnly
   if errorlevel 1 goto :fail
 )
 "%PY%" "%~dp0run.py" %*

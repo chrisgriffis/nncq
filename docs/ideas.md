@@ -82,5 +82,5 @@ Background-job candidates (each is O(whole graph) and only useful as a precomput
 
 ## Linux setup
 
-Nothing in the core is Windows-specific, but there is no `install.sh` equivalent of `install.ps1` yet, and idle
+Nothing in the core is Windows-specific, but there is no `install.sh` equivalent of `install.cmd` yet, and idle
 detection on Linux (`xprintidle`) is untested.

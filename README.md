@@ -62,11 +62,11 @@ And for you: a question in plain words lands on the code, every symbol is a link
 
 ## How painful is it to get running?
 
-Not very. On Windows:
+Not very. On Windows, clone it and double-click **`install.cmd`** in the folder, or:
 
 ```powershell
 git clone https://github.com/chrisgriffis/nncq.git; cd nncq
-.\install.ps1 -Lite    # ~150 MB, any machine, no GPU   (or .\install.ps1: full, ~14 GB, NVIDIA GPU)
+.\install.cmd         # asks lite (~150 MB, any machine) or full (~14 GB, NVIDIA GPU); -Lite / -Full to skip the question
 ```
 
 `install` asks a few short questions, registers nncq with the agents it finds (Copilot CLI, Claude Code, Visual Studio), skills included, then starts nncq in the background and opens the dashboard: a short guided tour that ends at **Add a codebase**. A lite index takes minutes. When your agent starts nncq itself, its copy takes over from the background one; there is no service to install, and the network is never used again.
@@ -334,7 +334,7 @@ Parsing runs at about 500 files/s per CPU core. **The trade-off is honest:** lin
 
 Diagrams are queries over the same index, so they exist for any parsed code without a build.
 
-- **Model.** With `NNCQ_UML=true` (default; asked by `nncq init`) the parse also records, per definition: visibility, modifiers (static, virtual, pure, override, const, ...), field / return / parameter types, template parameters, stereotypes (interface, abstract, singleton, dataclass) and exact column spans; member fields and in-class declarations; nested types; edges `composes` / `aggregates` / `associates` (value or `unique_ptr`, `shared_ptr`, pointer or reference), `depends` (signatures), `instantiates` (`new`, `make_unique`, locals, Python `Foo()`), imports, and the receiver of every call. A repo-level pass turns build files into components: CMake `add_library` / `add_executable` with their sources, include folders, link dependencies, options, configurations, toolchains and presets; Python packages and console scripts; folders as a fallback. Includes and imports are resolved to files. Off: `nncq uml init`, the `uml_build` tool or the dashboard button builds it later (one CPU re-parse; vectors are kept).
+- **Model.** With `NNCQ_UML=true` (default; asked by `nncq install`) the parse also records, per definition: visibility, modifiers (static, virtual, pure, override, const, ...), field / return / parameter types, template parameters, stereotypes (interface, abstract, singleton, dataclass) and exact column spans; member fields and in-class declarations; nested types; edges `composes` / `aggregates` / `associates` (value or `unique_ptr`, `shared_ptr`, pointer or reference), `depends` (signatures), `instantiates` (`new`, `make_unique`, locals, Python `Foo()`), imports, and the receiver of every call. A repo-level pass turns build files into components: CMake `add_library` / `add_executable` with their sources, include folders, link dependencies, options, configurations, toolchains and presets; Python packages and console scripts; folders as a fallback. Includes and imports are resolved to files. Off: `nncq uml init`, the `uml_build` tool or the dashboard button builds it later (one CPU re-parse; vectors are kept).
 - **Generated views** (origin `auto`) are stored on first request and reused; **default diagrams** are made on demand for whatever you pick, and **file compositions** (`composition:file:<path>`) gather everything about a file.
 - **Authored views and compositions** (origin `agent` / `user`, via `uml_upsert`, schema from `uml_protocol`). A view references generated elements by stable id and may add labelled bespoke nodes. A composition is a model element, not a diagram: members (generated elements, compositions, views, bespoke parts), typed connectors, groups. Either may reference the other; cycles are rejected. **Provenance:** the MCP client and the model id the agent passes are recorded; the dashboard shows an `mcp-agent` badge with the details, exports a footer.
 - **CLI:** `nncq uml init | view KIND [SUBJECT] | list | show KEY | find NAME | upsert FILE | delete KEY | protocol`.
@@ -355,7 +355,7 @@ Diagrams are queries over the same index, so they exist for any parsed code with
 - **UML** (`uml/`): `extract.py` (facts during the parse), `buildinfo.py` (CMake, presets, Python packaging, without running anything), `model.py` (components, file dependencies), `views.py` (generators), `catalog.py` (stored views, compositions, staleness, provenance, exports), `render_mermaid.py` / `render_ascii.py`, `web.py` (the Model explorer), `genq.py` (its diagram generation queue).
 - **Storage layout:**
   ```
-  install.ps1, pyproject.toml   repo root (launch + packaging only)
+  install.cmd, pyproject.toml   repo root (install entry point + packaging; the installer itself is tools\install.ps1)
   src/nncq/                  all code (src/nncq/uml: the model)
   profiles/_template         the documented sample profile (others: git-ignored)
   profiles/archive/          exported profiles (contents git-ignored)
@@ -419,7 +419,7 @@ Over stdio, nncq runs **inside** the agent's MCP process and exits with it, stop
 
 - The network is used **only during `install`**: pip packages, a one-time download of the pinned model revisions (full mode) and one pinned, sha256-verified Mermaid build. After that the Hugging Face stack is forced offline and models load from the repo folder.
 - No cloud APIs, no telemetry, no external services. The server binds to `127.0.0.1`; a non-loopback bind is refused unless `NNCQ_TOKEN` is set (or `NNCQ_PUBLIC=1`, the read-only mode the hosted demo uses). File actions in the dashboard (reveal, open, edit, VCS) work on a loopback host only, on an explicit click.
-- For a machine with no internet, copy the models with `install.ps1 -SeedModels <hub dir>`; pip still needs a wheel cache or mirror.
+- For a machine with no internet, copy the models with `install.cmd -SeedModels <hub dir>`; pip still needs a wheel cache or mirror.
 - Everything lives inside the clone (`.venv/`, `cache/`, `.env`): deleting the folder uninstalls it. No shared server, on purpose: nncq adds no new place your code or index goes. An index leaves only as a file you [export](#share-an-index-export-and-import) yourself, encrypted and without source.
 
 ---
@@ -432,11 +432,12 @@ Windows first: everything below is tested there; the demo also runs on Linux and
 
 ```powershell
 git clone https://github.com/chrisgriffis/nncq.git; cd nncq
-.\install.ps1 -Lite                 # lite: venv, no torch, no models, no GPU; interactive .env, agent setup
-.\install.ps1                       # or full: + CUDA torch and the two models (~14 GB)
+.\install.cmd                       # or double-click it: asks lite or full, then the rest
+.\install.cmd -Lite                 # lite: venv, no torch, no models, no GPU
+.\install.cmd -Full                 # full: + CUDA torch and the two models (~14 GB); -Cpu for CPU-only torch
 ```
 
-`install` (`nncq install`; `init` still works) asks a few short questions, each with one line on what it decides (port, embedding depth, file watching, ...; the mode comes from `-Lite`), writes `.env`, fetches the parsers and a pinned, sha256-verified Mermaid build and offers to set up the agents it finds ([`nncq agents`](#agent-setup-nncq-agents)). Right after the parsers are in place it starts building the bundled sample codebase's index in the background (`--no-sample` skips it). At the end it starts nncq in the background (`nncq serve --handoff`) and opens the dashboard, which begins with the guided tour; its last step is **➕ Add a codebase** (also in the codebase picker; or your agent's `index_repo`, or `nncq index <path>`). `--workspace` / `--profile` link a [codebase profile](#codebase-profiles) during install instead, for scripted setups; `-NoStart` (`--no-start`) skips the background server. When an agent first starts nncq over stdio, it asks the background server to leave (`POST /handoff`, loopback only) and takes over the port, the indexes and the dashboard. `nncq start` runs a standalone HTTP server instead, for several clients at once; it does not hand over.
+`install.cmd` is the one entry point: it runs `tools\install.ps1` in Windows PowerShell (Python, `.venv`, packages; options are listed at the top of that script), which then runs `nncq install`. That asks a few short questions, each with one line on what it decides (port, embedding depth, file watching, ...; the mode was settled by then), writes `.env`, fetches the parsers and a pinned, sha256-verified Mermaid build and offers to set up the agents it finds ([`nncq agents`](#agent-setup-nncq-agents)). Right after the parsers are in place it starts building the bundled sample codebase's index in the background (`--no-sample` skips it). At the end it starts nncq in the background (`nncq serve --handoff`) and opens the dashboard, which begins with the guided tour; its last step is **➕ Add a codebase** (also in the codebase picker; or your agent's `index_repo`, or `nncq index <path>`). `--workspace` / `--profile` link a [codebase profile](#codebase-profiles) during install instead, for scripted setups; `-NoStart` (`--no-start`) skips the background server. When an agent first starts nncq over stdio, it asks the background server to leave (`POST /handoff`, loopback only) and takes over the port, the indexes and the dashboard. `nncq start` runs a standalone HTTP server instead, for several clients at once; it does not hand over.
 
 ### Try it on the bundled demo
 
@@ -475,18 +476,18 @@ Day to day: the server's watcher re-indexes on save; `nncq update` catches up af
 | Graph, `depends`, data cross-reference, `ask` / `expand`, UML model and diagrams, dashboard | yes | yes, identical |
 | Match strength in `ask` | strong / fair / weak | `unrated`: verify top hits |
 
-Lite is the low-friction choice: the graph tools, the model and the data cross-reference need no GPU and carry most of the value for structural questions. What lite loses is "find code that does X" when the question shares no words with the code; the agent compensates partly by re-asking with the `code_vocabulary` that `ask` returns. Upgrading is in place: run `.\install.ps1` without `-Lite` (installs torch, the `gpu` extra and the models, sets `NNCQ_MODE=full`; `-Cpu` or not switches the torch build either way), and the worker embeds the existing index. Nothing is re-parsed.
+Lite is the low-friction choice: the graph tools, the model and the data cross-reference need no GPU and carry most of the value for structural questions. What lite loses is "find code that does X" when the question shares no words with the code; the agent compensates partly by re-asking with the `code_vocabulary` that `ask` returns. Upgrading is in place: run `.\install.cmd -Full` (installs torch, the `gpu` extra and the models, sets `NNCQ_MODE=full`; `-Cpu` or not switches the torch build either way), and the worker embeds the existing index. Nothing is re-parsed.
 
 ### Requirements and cost
 
-- **Lite:** any Windows machine, ~150 MB. Uses an installed Python 3.11-3.13 if there is one; otherwise `install.ps1` offers to download Python 3.12 into `cache\tools\python` (no admin rights).
+- **Lite:** any Windows machine, ~150 MB. Uses an installed Python 3.11-3.13 if there is one; otherwise `install.cmd` offers to download Python 3.12 into `cache\tools\python` (no admin rights).
 - **Full:** NVIDIA GPU with CUDA 12.8 support; the embedder and reranker are ~1B parameters each, about 2.5 GB VRAM each in bf16. Developed on a 16 GB card; 8 GB should work with a smaller `NNCQ_GPU_BATCH_TOKENS`.
 - **Disk (full):** `.venv` 4.6 GB (4.1 GB of it CUDA torch), `cache/models` 9.2 GB, `cache/tools` 2.7 GB (mostly a deletable pip cache). Index: vectors 2 KB per chunk (about 2 GB per million chunks); data cross-reference about 1 KB per data file.
 - **Time:** T0 parsing about 300 files/s with the process pool; embedding about 3 min of cards then about 20 min of full vectors per 40k chunks on a 16 GB card; a query with reranking about 1 s; graph views typically well under a second. The demo indexes in under a second.
 
 ### Agent setup: `nncq agents`
 
-`install` detects the agents on the machine and offers to set each up; `nncq agents` (or `install.ps1 -Agents copilot,claude,vs`) does it again at any time. Per agent it registers nncq as a stdio MCP server and installs two skills: [`nncq-user`](nncq-user.skill.md) (investigate with several narrow `ask`s, connect hits with the graph tools, `expand` only what the answer rests on, reply with one digest) and, when the UML model is on, [`nncq-uml-modeler`](nncq-uml-modeler.skill.md) (generate, recall and author diagrams and compositions). Both are terse summaries; the tools' own descriptions and `uml_protocol` stay authoritative.
+`install` detects the agents on the machine and offers to set each up; `nncq agents` (or `install.cmd -Agents copilot,claude,vs`) does it again at any time. Per agent it registers nncq as a stdio MCP server and installs two skills: [`nncq-user`](nncq-user.skill.md) (investigate with several narrow `ask`s, connect hits with the graph tools, `expand` only what the answer rests on, reply with one digest) and, when the UML model is on, [`nncq-uml-modeler`](nncq-uml-modeler.skill.md) (generate, recall and author diagrams and compositions). Both are terse summaries; the tools' own descriptions and `uml_protocol` stay authoritative.
 
 | Agent | MCP server | Skills |
 |---|---|---|
@@ -584,7 +585,7 @@ Every option, with comments: [`.env.example`](.env.example).
 
 Keep your IDE for your own navigation and refactoring; the agent gets nncq.
 
-1. Install nncq **lite** (`install.ps1 -Lite`): about 150 MB, no GPU, the index builds in minutes.
+1. Install nncq **lite** (`install.cmd -Lite`): about 150 MB, no GPU, the index builds in minutes.
 2. Let `install` (or [`nncq agents`](#agent-setup-nncq-agents)) register nncq and its skills with each agent it finds. In Visual Studio, enable the nncq tools in the Copilot Chat tool picker (agent mode) and paste `nncq-user.skill.md` into your custom instructions.
 3. Ask research questions in plain words. Expect a mechanism plus `file:line` locations and a list of gaps, not a guess.
 4. Ask for pictures too: *"draw the classes around `Pipeline`"*, *"make a composition of the downlink path"*. Agent-made views and compositions land in the Model explorer with an `mcp-agent` badge and their provenance, and come out as Markdown with `uml_view(format="markdown")` or **Generate .md**.
@@ -790,12 +791,12 @@ ASCII refuses compositions and embedded diagrams (it points to markdown instead)
 .venv\Scripts\nncq doctor                  # installation check
 .venv\Scripts\python tools\bvt.py          # build check in a headless Edge / Chrome: starts the demo, runs the whole tour
                                            # (Back, Restart, double clicks) and plays with every pane; --url tests a running nncq
-.venv\Scripts\python tools\bvt_install.py  # install check: install.ps1 for real in throwaway clones of HEAD (lite, upgraded in
+.venv\Scripts\python tools\bvt_install.py  # install check: install.cmd for real in throwaway clones of HEAD (lite, upgraded in
                                            # place to CPU, fresh GPU), agents in a fake home, MCP over stdio, the server, removal
 .venv\Scripts\python tools\prove.py --post # tests, demo, container; posts the results on the commit (--install adds the install check)
 ```
 
-**Proof instead of CI.** No tests run on GitHub. Whoever pushes runs `tools\prove.py --post` on a clean checkout of the pushed commit (a few minutes): it posts `bvt/tests`, `bvt/demo` and `bvt/container` as commit statuses, and the report as a comment on the commit's pull request. The deploy workflow ships master only when that tree carries all three (the merged pull request's head counts when the tree is the same; otherwise prove master itself and re-run the workflow). The install check is opt-in, for changes to the installer or setup: `--install` adds `bvt/install-lite|cpu|gpu`. It uses this install's pip cache and models unless `--no-shim`, needs Windows and, for `install-gpu`, an NVIDIA GPU; it takes about 20 minutes.
+**Proof, on GitHub or locally.** `.github/workflows/prove.yml` runs `tools/prove.py --post` on GitHub's runners for every pull request (on its head commit) and every push to master (a few minutes; free on a public repo): it posts `bvt/tests`, `bvt/demo` and `bvt/container` as commit statuses, and the report as a comment on the pull request. The deploy workflow runs when that has passed on master and ships the tree only when it carries all three (the merged pull request's head counts when the tree is the same). Running `tools\prove.py --post` yourself on a clean checkout of a pushed commit posts the same statuses; then start the deploy by hand. `.github/workflows/install-windows.yml` runs the installer in Windows PowerShell 5.1 on pull requests that touch it. The full install check stays opt-in and local, for changes to the installer or setup: `--install` adds `bvt/install-lite|cpu|gpu`. It uses this install's pip cache and models unless `--no-shim`, needs Windows and, for `install-gpu`, an NVIDIA GPU; it takes about 20 minutes.
 
 The README visuals are reproducible from the demo, against a running server (`demo\demo.cmd`):
 

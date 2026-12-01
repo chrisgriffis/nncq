@@ -1,4 +1,4 @@
-"""`nncq install` (alias `nncq init`): first-time setup, as a short questionnaire. Writes .env, puts the models in cache/models/hf (download or copy from
+"""`nncq install` (install.cmd runs it once .venv exists): first-time setup, as a short questionnaire. Writes .env, puts the models in cache/models/hf (download or copy from
 --seed-models), pre-fetches the tree-sitter parsers (so nothing touches the network afterwards), registers the
 workspace to index as a codebase profile (profiles/<name>/profile.toml, see profiles.py) and sets up the agents on
 this machine (MCP server + nncq-user skill, see agents.py). Ends by starting the server in the background (`nncq serve
@@ -123,7 +123,7 @@ def _write_env(yes: bool, lite: bool = False, full: bool = False) -> bool:
     if config.ENV_FILE.exists() and yes:
         print(f"== keeping {config.ENV_FILE}")
         return False
-    fixed = "lite" if lite else "full" if full else ""          # install.ps1 decided it (-Lite or not)
+    fixed = "lite" if lite else "full" if full else ""          # install.cmd decided it (-Lite / -Full, or asked)
     mode = fixed or cur.get("NNCQ_MODE", cur.get("NNCQ_PROFILE", "full"))
     talk = _interactive(yes)
     if talk:
@@ -383,7 +383,7 @@ def main(a) -> int:
     asked = _write_env(a.yes, a.lite, full)
     if a.lite:
         _set_env("NNCQ_MODE", "lite")
-    elif full and not asked:       # install.ps1 without -Lite over a lite install: the upgrade (an answer stands)
+    elif full and not asked:       # install.cmd -Full over a lite install: the upgrade (an answer stands)
         _set_env("NNCQ_MODE", "full")
     for k, v in config.read_env_file().items():     # what was just written; the real process environment still wins
         if v and (k not in os.environ or k in config._from_files):     # (config.py), values from files don't
@@ -392,7 +392,7 @@ def main(a) -> int:
     lite = config.settings().lite
     if lite:
         print("== mode: lite (no torch, no models, no GPU): keyword search + symbol graph + data cross-reference;"
-              " install again without -Lite to add meaning search")
+              " install.cmd -Full adds meaning search")
         ok = True
     else:
         ok = _models(a.seed_models)

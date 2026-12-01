@@ -56,9 +56,9 @@ def _spawn_worker(r) -> str:
 
 # ------------------------------------------------------------------ commands
 
-def cmd_init(a):
-    from nncq import init
-    return init.main(a)
+def cmd_install(a):
+    from nncq import install
+    return install.main(a)
 
 
 def cmd_index(a):
@@ -252,8 +252,8 @@ def cmd_profile(a):
                     print(f"{'':16}   {c}: {p.accepts(profiles.candidate(c)) or 'ok'}")
         return 0
     if a.action == "new":
-        from nncq import init
-        return 0 if init.profile_wizard(a.name, a.path, ask=sys.stdin.isatty()) else 1
+        from nncq import install
+        return 0 if install.profile_wizard(a.name, a.path, ask=sys.stdin.isatty()) else 1
     if a.action == "show":
         p = profiles.get(a.name)
         if p is None:
@@ -385,8 +385,8 @@ def main(argv: list[str] | None = None) -> int:
                                                "folder; the bundled demo is demo/)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("install", aliases=["init"], help="first-time setup, as a short questionnaire: settings, models, "
-                       "parsers, codebase, agents; then starts the server and opens the dashboard")
+    p = sub.add_parser("install", help="setup after install.cmd (which runs it): a short questionnaire (settings, models, "
+                       "parsers, agents), then starts the server and opens the dashboard; run again to change answers")
     p.add_argument("--seed-models", default="", help="HF hub cache that already has the models (copy, don't download)")
     p.add_argument("--yes", action="store_true", help="accept defaults")
     p.add_argument("--workspace", default="", help="workspace root to index (read-only)")
@@ -400,8 +400,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--copilot", action="store_true", help="same as --agents copilot")
     p.add_argument("--agents", default="", help="set up these agents without asking: copilot,claude,vs")
     p.add_argument("--lite", action="store_true", help="lite mode: no torch, no models, no GPU (keyword + graph)")
-    p.add_argument("--full", action="store_true", help="full mode, also over a lite install (install.ps1 without -Lite)")
-    p.set_defaults(fn=cmd_init)
+    p.add_argument("--full", action="store_true", help="full mode, also over a lite install (install.cmd -Full)")
+    p.set_defaults(fn=cmd_install)
 
     p = sub.add_parser("agents", help="set up agents: MCP server + nncq-user skill (Copilot CLI, Claude Code, VS)")
     p.add_argument("--targets", default="", help="copilot,claude,vs (default: detect and ask)")

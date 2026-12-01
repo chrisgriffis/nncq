@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Set up no-net-code-query on this machine. Run once after cloning:  .\install.ps1
+  Set up no-net-code-query on this machine. Run once after cloning: double-click install.cmd in the repo folder, or
+  from a terminal  .\install.cmd [options below]  (it runs this script in Windows PowerShell).
 
   Everything stays inside this repo folder (git-ignored):
     .venv\              Python environment
@@ -12,14 +13,17 @@
   When an agent (Copilot CLI, Claude Code, ...) later starts nncq itself, that copy takes over from the background one.
 
 .PARAMETER Lite        Lite mode: no torch, no models, no GPU (~150 MB instead of ~14 GB). Keyword search, the
-                      symbol graph and the data cross-reference only. Re-run without -Lite later to upgrade in place.
-.PARAMETER Cpu         Install CPU-only torch (no NVIDIA GPU; indexing will be very slow).
+                      symbol graph and the data cross-reference only. Run again with -Full later to upgrade in place.
+.PARAMETER Full        Full mode: CUDA torch and the two models (~14 GB, NVIDIA GPU): adds meaning search.
+                      Neither -Lite nor -Full: asked (default: the current mode, else full with an NVIDIA GPU, else
+                      lite); with -Yes the default is taken.
+.PARAMETER Cpu         Full mode on CPU-only torch (no NVIDIA GPU; indexing will be very slow).
 .PARAMETER Agents      Set up these agents without asking: copilot,claude,vs (MCP server + nncq-user skill).
 .PARAMETER Python      Base interpreter for the venv (3.11-3.13); stops with an error if it is unusable. Default: the
                       first usable of py -3.12 / -3.13 / -3.11, every python on PATH, then a Python this script
                       downloaded earlier (cache\tools\python). If none is usable it offers to download Python 3.12
                       (standalone uv into cache\tools\uv; no admin rights, nothing written outside the repo).
-                      Deleting cache\tools\python then breaks .venv: re-run install.ps1.
+                      Deleting cache\tools\python then breaks .venv: run install.cmd again.
 .PARAMETER SeedModels  A Hugging Face hub cache dir that already holds the Nemotron models: copy, don't download.
 .PARAMETER Yes         Accept defaults for every prompt (non-interactive).
 .PARAMETER EnvOnly     Only create .venv and install nncq; skip `nncq install` (no .env, models, workspace or agents).
@@ -28,6 +32,7 @@
 #>
 param(
   [switch]$Lite,
+  [switch]$Full,
   [switch]$Cpu,
   [string]$Agents = "",
   [string]$Python = "",
@@ -37,8 +42,52 @@ param(
   [switch]$NoStart
 )
 $ErrorActionPreference = "Stop"
-$Root = $PSScriptRoot
+$Root = Split-Path $PSScriptRoot -Parent          # this script lives in tools\; everything else is relative to the repo
 Set-Location $Root
+
+# double-clicked (Explorer -> cmd -> this): keep the window open at the end, so the result can be read
+$Clicked = $false
+try {
+  $me = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"
+  $cmd = Get-CimInstance Win32_Process -Filter "ProcessId=$($me.ParentProcessId)"
+  $up = Get-CimInstance Win32_Process -Filter "ProcessId=$($cmd.ParentProcessId)"
+  $Clicked = $cmd.Name -eq "cmd.exe" -and $up -and $up.Name -eq "explorer.exe"
+} catch { }
+function Done([int]$code) {
+  if ($Clicked) {
+    Write-Host ""
+    Read-Host $(if ($code) { "Install failed (exit $code). Press Enter to close" } else { "Done. Press Enter to close" }) | Out-Null
+  }
+  exit $code
+}
+trap { Write-Host "!! $_" -ForegroundColor Red; Done 1 }
+
+if ($Lite -and ($Full -or $Cpu)) { throw "-Lite does not go with -Full / -Cpu" }
+if ($Cpu) { $Full = $true }
+if (-not $Lite -and -not $Full) {
+  # a double-click can't pass -Lite / -Full: ask, defaulting to the current mode, else to what this machine can run
+  $envFile = Join-Path $Root ".env"
+  $cur = if (Test-Path $envFile) {
+    (Get-Content $envFile | Where-Object { $_ -match '^\s*NNCQ_MODE\s*=\s*(lite|full)\b' } | Select-Object -Last 1) -replace '^\s*NNCQ_MODE\s*=\s*(\w+).*$', '$1'
+  } else { "" }
+  $gpu = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+  $dv = if ($cur) { $cur } elseif ($gpu) { "full" } else { "lite" }
+  $mode = $dv
+  if (-not $Yes -and -not [Console]::IsInputRedirected) {
+    Write-Host ""
+    Write-Host "  Search mode: how nncq finds code for a question$(if ($cur) { " (now: $cur)" })"
+    Write-Host "    1) lite  keywords + symbol graph; any machine, ~150 MB$(if ($dv -eq 'lite') { '   <- default' })"
+    Write-Host "    2) full  adds meaning search (embeddings, reranker); NVIDIA GPU, ~14 GB$(if ($dv -eq 'full') { '   <- default' })$(if (-not $gpu) { ' (no NVIDIA GPU found)' })"
+    while ($true) {
+      $a = (Read-Host "    [$dv]").Trim().ToLower()
+      if (-not $a) { break }
+      if ($a -in "1", "lite") { $mode = "lite"; break }
+      if ($a -in "2", "full") { $mode = "full"; break }
+      Write-Host "    1 or 2 (lite or full)"
+    }
+  }
+  if ($mode -eq "lite") { $Lite = $true } else { $Full = $true }
+}
 
 $env:PIP_CACHE_DIR = Join-Path $Root "cache\tools\pip"
 $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
@@ -188,7 +237,7 @@ if ($Lite) {
 
 Write-Host "== installing nncq"
 & $Py -m pip install -e $Extras --quiet; if ($LASTEXITCODE) { throw "nncq install failed" }
-if ($EnvOnly) { exit 0 }
+if ($EnvOnly) { Done 0 }
 
 $initArgs = @("-m", "nncq", "install")
 if ($Lite) { $initArgs += "--lite" } else { $initArgs += "--full" }
@@ -197,4 +246,4 @@ if ($SeedModels) { $initArgs += @("--seed-models", $SeedModels) }
 if ($Yes) { $initArgs += "--yes" }
 if ($NoStart) { $initArgs += "--no-start" }
 & $Py @initArgs
-exit $LASTEXITCODE
+Done $LASTEXITCODE
