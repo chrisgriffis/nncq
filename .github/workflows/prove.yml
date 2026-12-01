@@ -1,0 +1,41 @@
+# tools/prove.py on GitHub's runners: tests, the demo UI check and the container the deploy ships, posted as the
+# bvt/* commit statuses the deploy requires. Pull requests are proven on their head commit; a push to master proves
+# the merge and then starts the deploy (deploy.yml runs after this one). Public repo: standard runners cost nothing.
+name: prove
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write          # the bvt/* statuses
+  pull-requests: write     # the report as a PR comment
+concurrency:
+  group: prove-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  prove:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}    # the commit itself, not the PR's test merge
+          fetch-depth: 0                                                # prove.py finds the remote branch holding it
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: headless Chrome may use its sandbox (Ubuntu 24.04 restricts user namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: install
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -q -e ".[dev]"
+      - name: the sample codebase's index (the tests and the demo run on it)
+        run: .venv/bin/python demo/run.py --prepare --no-browser
+      - name: prove and post
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .venv/bin/python tools/prove.py --post

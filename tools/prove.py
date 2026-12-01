@@ -1,4 +1,4 @@
-"""Proof that a commit works, from the machine of whoever pushes it: no CI minutes. Runs the checks, prints a report,
+"""Proof that a commit works: on GitHub's runners (.github/workflows/prove.yml) or on your own machine. Runs the checks, prints a report,
 and with --post puts the results on GitHub as commit statuses (and the report as a comment on the commit's pull
 requests). The deploy workflow only ships a tree that carries the required ones (.github/workflows/deploy.yml).
 

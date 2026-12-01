@@ -1,10 +1,13 @@
 # master -> image on GHCR -> the hosted read-only demo (Azure Container Apps).
 # Repo variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (OIDC federated credential), ACA_APP, ACA_RG.
-# Ships only a tree that was proven on the pusher's machine: `python tools/prove.py --post` puts the bvt/* commit
-# statuses on the pushed commit (or the pull request's head, for a merge); no tests run here.
+# Ships only a proven tree: tools/prove.py --post puts the bvt/* commit statuses on the commit (or the pull request's
+# head, for a merge). prove.yml does that on GitHub's runners and this runs when it has finished on master; a local
+# `python tools/prove.py --post` still counts (then run this by hand). No tests run here.
 name: deploy demo
 on:
-  push:
+  workflow_run:
+    workflows: [prove]
+    types: [completed]
     branches: [master]
   workflow_dispatch:
 permissions:
@@ -20,17 +23,24 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/nncq-demo
 jobs:
   deploy:
-    if: github.repository == 'chrisgriffis/nncq'     # the public repo only: forks and the private archive never deploy
+    # the public repo only (forks and the private archive never deploy); after prove succeeded on a push to master
+    if: >-
+      github.repository == 'chrisgriffis/nncq' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
       - name: proof (python tools/prove.py --post)
         env:
           GH_TOKEN: ${{ github.token }}
           NEED: bvt/tests bvt/demo bvt/container
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
-          for s in "$GITHUB_SHA" $(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].head.sha'); do
+          for s in "$SHA" $(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[].head.sha'); do
             [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$s" --jq .commit.tree.sha)" = "$tree" ] || continue
             ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$s/status" --jq '[.statuses[]|select(.state=="success")|.context]|join(" ")')
             missing=$(for c in $NEED; do case " $ok " in *" $c "*) ;; *) echo -n "$c ";; esac; done)
@@ -48,10 +58,10 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }},${{ env.IMAGE }}:latest
+          tags: ${{ env.IMAGE }}:${{ env.SHA }},${{ env.IMAGE }}:latest
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - run: az containerapp update -n "${{ vars.ACA_APP }}" -g "${{ vars.ACA_RG }}" --image "${{ env.IMAGE }}:${{ github.sha }}" -o none
+      - run: az containerapp update -n "${{ vars.ACA_APP }}" -g "${{ vars.ACA_RG }}" --image "${{ env.IMAGE }}:${{ env.SHA }}" -o none
