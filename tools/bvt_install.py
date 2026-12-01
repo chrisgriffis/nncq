@@ -295,6 +295,16 @@ def scenario_lite(ins: Install, ws: Path) -> bool:
           and "already configured" in out, out[-800:])
     rc, out = ins.init("-Lite", "-Yes", "-Python", str(ins.dir / "no such python.exe"), timeout=120)
     check(scn, "init.ps1 with a Python that isn't there fails", rc != 0, out[-400:])
+    # a py launcher without the wanted versions writes to stderr and exits non-zero; under Windows PowerShell 5.1
+    # with ErrorActionPreference=Stop that used to kill init.ps1 before it looked at PATH
+    shim = ins.dir / "cache" / "tmp" / "pyshim"
+    shim.mkdir(parents=True, exist_ok=True)
+    (shim / "py.cmd").write_text("@echo No suitable Python runtime found 1>&2\r\n@exit /b 103\r\n", encoding="ascii")
+    rc, out = ins.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ins.dir / "init.ps1"),
+                       "-Lite", "-Yes", "-EnvOnly"], timeout=600,
+                      env=dict(ins.env, PATH=f"{shim}{os.pathsep}{Path(getattr(sys, '_base_executable', sys.executable)).parent}{os.pathsep}{ins.env.get('PATH', '')}"))
+    check(scn, "init.ps1 survives a py launcher without 3.11-3.13 (falls back to PATH)",
+          rc == 0 and "== base python" in out, out[-800:])
     index_workspace(ins, ws, False)
     mcp_stdio(ins, False)
     http_server(ins, 3)

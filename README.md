@@ -479,7 +479,7 @@ Lite is the low-friction choice: the graph tools, the model and the data cross-r
 
 ### Requirements and cost
 
-- **Lite:** any Windows machine with Python 3.11+, ~150 MB.
+- **Lite:** any Windows machine, ~150 MB. Uses an installed Python 3.11-3.13 if there is one; otherwise `init.ps1` offers to download Python 3.12 into `cache\tools\python` (no admin rights).
 - **Full:** NVIDIA GPU with CUDA 12.8 support; the embedder and reranker are ~1B parameters each, about 2.5 GB VRAM each in bf16. Developed on a 16 GB card; 8 GB should work with a smaller `NNCQ_GPU_BATCH_TOKENS`.
 - **Disk (full):** `.venv` 4.6 GB (4.1 GB of it CUDA torch), `cache/models` 9.2 GB, `cache/tools` 2.7 GB (mostly a deletable pip cache). Index: vectors 2 KB per chunk (about 2 GB per million chunks); data cross-reference about 1 KB per data file.
 - **Time:** T0 parsing about 300 files/s with the process pool; embedding about 3 min of cards then about 20 min of full vectors per 40k chunks on a 16 GB card; a query with reranking about 1 s; graph views typically well under a second. The demo indexes in under a second.
