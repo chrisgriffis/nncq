@@ -328,7 +328,7 @@ pre .k,.mdv .k{color:#c792ea}pre .s,.mdv .s{color:#c3e88d}pre .c,.mdv .c{color:#
 </style></head><body>
 <div id="notice"></div><div id="htip"></div>
 <header><b><span class="noemb">nncq · model explorer</span><span class="emb">Model explorer</span></b><span class="navb"><a id="nback" title="back (Alt+←)">‹</a><a id="nfwd" title="forward (Alt+→)">›</a></span><a href="./" class="dim noemb">← dashboard</a>
- <label class="emb syncb" title="Sync views (shared with the Symbol explorer): diagram selections reveal their code there, symbol / file selections show their default diagram here, one Back / Forward history for both"><input type="checkbox" id="csync">Sync views</label>
+ <label class="emb syncb" title="Sync views (on by default; shared with the Symbol explorer): diagram selections reveal their code there, symbol / file selections show their default diagram here, one Back / Forward history for both"><input type="checkbox" id="csync">Sync views</label>
  <select id="repo" class="noemb" title="index"></select><span id="mstate" class="dim"></span><span class="sp"></span>
  <button id="bbuild" title="Re-derive the UML model from the index (only stale/changed parts); cached views regenerate on next open">⟳ Refresh</button>
  <a id="bsolo" class="emb hb" href="views" target="_blank" title="open the Model explorer on its own page">↗</a><button id="bcol" class="emb hb" title="collapse the Model explorer">–</button></header>
@@ -339,7 +339,7 @@ pre .k,.mdv .k{color:#c792ea}pre .s,.mdv .s{color:#c3e88d}pre .c,.mdv .c{color:#
    <div class="gq" id="gq"><div class="gqh"><a class="cv" id="gqr" title="show / hide the queue">▸</a><span id="gqs"></span><span class="t" id="gqt">no diagrams generating</span>
     <span class="gqb"><a data-q="play" title="play: run the queue">▶</a><a data-q="pause" title="pause: let the running diagram finish, start no more">⏸</a><a data-q="stop" title="stop: interrupt the running diagram and pause">⏹</a><a data-q="eject" title="eject: stop and clear the queue">⏏</a></span></div>
     <div class="gql" id="gql" hidden></div></div></div>
-  <div class="sec lrow"><div class="lmode" id="lmode" title="All: the whole model as a tree (components, folders, files, types); switching to it turns Sync views off.&#10;Filtered: stored diagrams (generated before, or made by an agent via MCP uml_upsert), narrowed by the filter."><a data-m="all">All</a><a data-m="filtered">Filtered</a></div><span class="sp" style="flex:1"></span><select id="gb"><option value="kind">by kind</option><option value="group">by group</option><option value="origin">by origin</option></select>
+  <div class="sec lrow"><div class="lmode" id="lmode" title="All: the whole model as a tree (components, folders, files, types).&#10;Filtered: stored diagrams (generated before, or made by an agent via MCP uml_upsert), narrowed by the filter."><a data-m="all">All</a><a data-m="filtered">Filtered</a></div><span class="sp" style="flex:1"></span><select id="gb"><option value="kind">by kind</option><option value="group">by group</option><option value="origin">by origin</option></select>
    <input id="filter" placeholder="filter"><div class="tf" id="tf" hidden></div></div>
   <div class="scroll" id="list"><div class="dim" style="padding:12px">loading…</div></div>
  </div>
@@ -433,7 +433,6 @@ function cpd(e,t){document.querySelectorAll('.cpd').forEach(c=>c.remove());const
  const r=e&&e.clientX!=null?{x:e.clientX,y:e.clientY}:{x:20,y:20};c.style.left=r.x+'px';c.style.top=(r.y+14)+'px';document.body.appendChild(c);setTimeout(()=>c.remove(),1400)}
 function setMode(m,ev,quiet){LM=m;localStorage.setItem('nncq.lmode',m);document.querySelectorAll('#lmode a').forEach(a=>a.classList.toggle('on',a.dataset.m===m));
  $('#gb').style.display=m==='all'?'none':'';tfShow();$('#filter').placeholder=m==='all'?'filter the open part of the tree':'filter';
- if(m==='all'&&ev&&synced()){const x=host();x.setSync(false);$('#csync').checked=false;navUi();cpd(ev,'sync views off')}
  if(!quiet)list()}
 $('#lmode').onclick=e=>{const a=e.target.closest('[data-m]');if(a&&a.dataset.m!==LM)setMode(a.dataset.m,e)};
 setMode(LM,null,true);

@@ -4,7 +4,7 @@
     demo/demo.sh             Linux / macOS
     python demo/run.py [--fresh] [--no-seed] [--no-browser] [--prepare]
 
-Before indexing it runs the asset step of `nncq init` (tree-sitter parsers, the pinned sha256-verified Mermaid build
+Before indexing it runs the asset step of `nncq install` (tree-sitter parsers, the pinned sha256-verified Mermaid build
 for the dashboard's diagrams), which only touches the network when they are missing.
 
 demo/ is an nncq home of its own: every nncq command below runs with `--home demo`, so the profile
@@ -28,10 +28,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = "orbitkit"
 # dashboard state to open on: Model explorer on the class view of python/orbitkit_tools/frames.py, Symbol explorer on
-# DecodeResult in Decoder.h, the guided tour's question in the ask box, symbol tab, panes not synced
+# DecodeResult in Decoder.h, the guided tour's question in the ask box, symbol tab, panes synced (the default)
 START = ("#m=%2Fuml%2Fview%2Fview%253Aclass%253A*%257Cpath%253Dpython%252Forbitkit_tools%252Fframes.py"
          "&s=orbitkit%3A%3Atelemetry%3A%3ADecodeResult"
-         "&p=libs%2Ftelemetry%2Finclude%2Forbitkit%2Ftelemetry%2FDecoder.h&q=where+are+frames+with+a+bad+CRC+dropped&v=sym&sync=0")
+         "&p=libs%2Ftelemetry%2Finclude%2Forbitkit%2Ftelemetry%2FDecoder.h&q=where+are+frames+with+a+bad+CRC+dropped&v=sym")
 
 
 def nncq(*args: str) -> list[str]:
@@ -108,7 +108,7 @@ def run(a, url: str, config) -> int:
         return 0
 
     from nncq import init
-    init.assets()           # parsers + pinned Mermaid build (what `nncq init` fetches); no-op once present
+    init.assets()           # parsers + pinned Mermaid build (what `nncq install` fetches); no-op once present
     print(f"== indexing {HERE / REPO}")
     if subprocess.call(nncq("index", "--name", REPO, "--no-embed", *(["--fresh"] if a.fresh else []))):
         return 1

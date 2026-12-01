@@ -31,8 +31,8 @@ Options (passed through to `run.py`): `--fresh` (re-parse and re-seed), `--no-se
 (index and seed, then exit).
 
 Every other nncq home shows orbitkit too, read-only, on this home's index: the guided tour always runs on it.
-`nncq init` (and the server, when it is still missing) builds it in the background with `run.py --prepare`
-(log: `cache/logs/prepare.log`); `nncq init --no-sample` skips that.
+`nncq install` (and the server, when it is still missing) builds it in the background with `run.py --prepare`
+(log: `cache/logs/prepare.log`); `nncq install --no-sample` skips that.
 
 ## Layout
 

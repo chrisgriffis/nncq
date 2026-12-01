@@ -1,7 +1,8 @@
-"""`nncq init`: first-time setup. Writes .env, puts the models in cache/models/hf (download or copy from
+"""`nncq install` (alias `nncq init`): first-time setup, as a short questionnaire. Writes .env, puts the models in cache/models/hf (download or copy from
 --seed-models), pre-fetches the tree-sitter parsers (so nothing touches the network afterwards), registers the
 workspace to index as a codebase profile (profiles/<name>/profile.toml, see profiles.py) and sets up the agents on
-this machine (MCP server + nncq-user skill, see agents.py).
+this machine (MCP server + nncq-user skill, see agents.py). Ends by starting the server in the background (`nncq serve
+--handoff`) and opening the dashboard; the first agent that starts nncq over stdio takes the port over from it.
 
 Modes: full (default) = embeddings + reranker on an NVIDIA GPU; lite (--lite, NNCQ_MODE=lite) = no torch, no models,
 no GPU: keyword search, symbol graph and data cross-reference only. An index built in lite works unchanged in full:
@@ -17,20 +18,85 @@ from pathlib import Path
 
 from nncq import config
 
+# (key, title, what it decides, [(value, meaning)], default). One line of context per question, no essays.
+YES_NO = [("true", "yes"), ("false", "no")]
 QUESTIONS = [
-    ("NNCQ_PORT", "MCP server port", "16627"),
-    ("NNCQ_MODE", "Mode: full = embeddings + reranker (NVIDIA GPU) | lite = keyword + graph only, no GPU", "full"),
-    ("NNCQ_EMBED_TIER", "Embeddings: 2 = cards then full chunks (best), 1 = cards only (faster), 0 = none", "2"),
-    ("NNCQ_BG_WHEN", "Embed in the background: always | idle (only when you are away from the keyboard)", "always"),
-    ("NNCQ_GPU_MIN_FREE_MB", "Leave the GPU alone when it has less free VRAM than this (0 = ignore)", "0"),
-    ("NNCQ_DATA", "Build the data<->code cross-reference for profiles that declare [[xref]] rules (true/false)", "true"),
-    ("NNCQ_WATCH", "Watch indexed folders and re-index on save (true/false)", "true"),
+    ("NNCQ_MODE", "Search mode", "how nncq finds code for a question",
+     [("full", "keywords + meaning (embeddings, reranker); needs an NVIDIA GPU"),
+      ("lite", "keywords + symbol graph; any machine, no GPU")], "full"),
+    ("NNCQ_PORT", "Port", "where the dashboard and the HTTP MCP endpoint listen (http://127.0.0.1:<port>/)",
+     None, "16627"),
+    ("NNCQ_EMBED_TIER", "Embedding depth", "how much code gets a meaning vector (more = better meaning search)",
+     [("2", "summaries, then full code (best)"), ("1", "summaries only (faster to build)"),
+      ("0", "none (keywords only)")], "2"),
+    ("NNCQ_BG_WHEN", "When to embed", "when the GPU works on the index",
+     [("always", "whenever there is work"), ("idle", "only while you are away from the keyboard")], "always"),
+    ("NNCQ_GPU_MIN_FREE_MB", "GPU headroom", "leave the GPU alone below this much free VRAM, in MB (0 = never)",
+     None, "0"),
+    ("NNCQ_WATCH", "Watch for edits", "re-index files as you save them",
+     [("true", "yes, keep the index current"), ("false", "no, only on `nncq update`")], "true"),
+    ("NNCQ_UML", "UML / SysML model", "build class / component diagrams while indexing",
+     [("true", "yes (one extra CPU pass)"), ("false", "no, later with `nncq uml init`")], "true"),
+    ("NNCQ_DATA", "Data cross-reference", "link data files to code, for profiles that declare [[xref]] rules",
+     YES_NO, "true"),
 ]
-
-
 GPU_ONLY = {"NNCQ_EMBED_TIER", "NNCQ_BG_WHEN", "NNCQ_GPU_MIN_FREE_MB"}
-QUESTIONS.append(("NNCQ_UML", "Build the UML/SysML model at index time (classes, components, packages; else later "
-                              "with `nncq uml init`) (true/false)", "true"))
+
+
+def _interactive(yes: bool) -> bool:
+    return not yes and sys.stdin.isatty()
+
+
+def _question(n: int, of: int, title: str, why: str, choices: "list[tuple[str, str]] | None", dv: str,
+        check=None) -> str:
+    """One questionnaire item: '[n/of] Title', what it decides, numbered choices; Enter keeps the default.
+    Accepts a choice's number or its value."""
+    print(f"\n  [{n}/{of}] {title}: {why}")
+    if choices:
+        w = max(len(v) for v, _ in choices)
+        for k, (v, meaning) in enumerate(choices, 1):
+            print(f"        {k}) {v.ljust(w)}  {meaning}" + ("   <- default" if v == dv else ""))
+    while True:
+        a = input(f"      [{dv}]: ").strip()
+        if not a:
+            return dv
+        if choices:
+            vals = [v for v, _ in choices]
+            if a.isdigit() and 1 <= int(a) <= len(vals):
+                return vals[int(a) - 1]
+            if a.lower() in vals:
+                return a.lower()
+            print(f"      pick 1-{len(vals)} or one of: {', '.join(vals)}")
+            continue
+        why_not = check(a) if check else ""
+        if not why_not:
+            return a
+        print(f"      {why_not}")
+
+
+def _port_ok(v: str) -> str:
+    return "" if v.isdigit() and 1024 <= int(v) <= 65535 else "a number from 1024 to 65535"
+
+
+def _port_default(cur: str) -> str:
+    """The current port, unless something that is not nncq holds it: then the next free one."""
+    import socket
+    import urllib.request
+    p = int(cur) if cur.isdigit() else 16627
+    for q in range(p, p + 50):
+        with socket.socket() as sk:
+            try:
+                sk.bind(("127.0.0.1", q))
+                return str(q)
+            except OSError:
+                pass
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{q}/health", timeout=2) as r:
+                if "pid" in json.loads(r.read()):
+                    return str(q)               # an nncq already: its port is right
+        except Exception:
+            pass
+    return str(p)
 
 
 def _uml() -> None:
@@ -54,15 +120,27 @@ def _write_env(yes: bool, lite: bool = False, full: bool = False) -> bool:
     if config.ENV_FILE.exists() and yes:
         print(f"== keeping {config.ENV_FILE}")
         return False
-    print("== settings (Enter = default; edit .env later; .env.example lists everything)")
-    vals = {}
-    for k, q, d in QUESTIONS:
-        dv = (("lite" if lite else "full") if (k == "NNCQ_MODE" and (lite or full))
-              else cur.get(k, cur.get("NNCQ_PROFILE", d) if k == "NNCQ_MODE" else d))
+    fixed = "lite" if lite else "full" if full else ""          # install.ps1 decided it (-Lite or not)
+    mode = fixed or cur.get("NNCQ_MODE", cur.get("NNCQ_PROFILE", "full"))
+    talk = _interactive(yes)
+    if talk:
+        print("== settings: Enter keeps the default; everything can be changed later in .env")
+    qs = [q for q in QUESTIONS if not (q[0] == "NNCQ_MODE" and fixed)]
+    vals = {"NNCQ_MODE": mode}
+    def asked(rest):                            # the GPU questions drop out once the mode is lite
+        return [q for q in rest if not (q[0] in GPU_ONLY and vals.get("NNCQ_MODE") == "lite")]
+    i = 0
+    for qi, (k, title, why, choices, d) in enumerate(qs):
         if k in GPU_ONLY and vals.get("NNCQ_MODE") == "lite":
             continue
-        v = dv if yes or not sys.stdin.isatty() else (input(f"  {q} [{dv}]: ").strip() or dv)
-        vals[k] = v
+        of = i + len(asked(qs[qi:]))
+        dv = mode if k == "NNCQ_MODE" else cur.get(k, d)
+        if k == "NNCQ_PORT":
+            dv = _port_default(dv)
+            if dv != cur.get(k, d):
+                why += f"; {cur.get(k, d)} is taken by another program"
+        i += 1
+        vals[k] = _question(i, of, title, why, choices, dv, _port_ok if k == "NNCQ_PORT" else None) if talk else dv
     keep = {k: v for k, v in cur.items() if k not in vals and k != "NNCQ_PROFILE"}
     lines = ["# nncq settings (see .env.example for all options)"]
     lines += [f"{k}={v}" for k, v in {**vals, **keep}.items()]
@@ -92,7 +170,7 @@ def _models(seed: str) -> bool:
         print(f"   not in seed: {miss}")
     print(f"== downloading {', '.join(miss)} (~5 GB, the only network step)")
     if models.fetch() != 0:
-        print("!! model download failed; re-run `nncq init` or pass --seed-models <hf cache>")
+        print("!! model download failed; re-run `nncq install` or pass --seed-models <hf cache>")
         return False
     return not models.models_present()
 
@@ -113,7 +191,7 @@ def _parsers() -> bool:
 
 def assets() -> None:
     """Install-wide, non-interactive setup shared by every home: tree-sitter parsers and the pinned Mermaid build.
-    Idempotent (present = no network). nncq init runs it; so does the bundled demo (demo/run.py) on every start."""
+    Idempotent (present = no network). nncq install runs it; so does the bundled demo (demo/run.py) on every start."""
     _parsers()
     _uml()
 
@@ -158,13 +236,13 @@ def _ask_dir(prompt: str, check) -> Path | None:
         why = check(root)
         if not why:
             return root
-        print(f"    {why}  (Enter to skip)")
+        print(f"    {why}  (Enter skips)")
 
 
 def _ask_name(dv: str) -> str:
     from nncq import profiles
     while True:
-        n = input(f"  Profile name, the label for this codebase [{dv}]: ").strip() or dv
+        n = input(f"  Name for it in nncq (letters, digits, _ . -) [{dv}]: ").strip() or dv
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", n):
             print("    letters, digits, _ . - only")
         elif profiles.get(n) is not None:
@@ -211,26 +289,29 @@ def profile_wizard(name: str, path: str, ask: bool, dirs: str | None = None) -> 
         if not ask:
             return None
     if root is None and ask:
-        root = _ask_dir("  Workspace root to index (outside this folder) [skip]: ", _new_root)
+        root = _ask_dir("  Folder of the codebase to index (read-only; Enter = skip, add one later in the dashboard): ",
+                        _new_root)
     if root is None:
-        print("== workspace: none (later: nncq profile new <name> <path>)")
+        print("== codebase: none yet (add one later: dashboard -> Add a codebase, or nncq index <path>)")
         return None
     sg = profiles.suggest(root)
     name = name or repos.default_name(root)
     desc = ""
     if ask:
         name = _ask_name(name)
-        desc = input("  Description, one line (optional) []: ").strip()
+        desc = input("  One-line description, shown to agents (optional): ").strip()
     dv = ",".join(sg["dirs"])
     if dirs is None:
-        dirs = (input(f"  Code folders, comma-separated (empty = everything) [{dv}]: ").strip() or dv) if ask else dv
+        dirs = (input(f"  Folders to index, comma-separated (* = the whole tree) [{dv or '*'}]: ").strip() or dv) if ask else dv
+        dirs = "" if dirs.strip() == "*" else dirs
     ig = ",".join(f"{s}/**" for s in sg["skipped"])
-    ig = (input(f"  Ignore (globs, comma-separated) [{ig}]: ").strip() or ig) if ask else ig
+    ig = (input(f"  Skip these (globs, comma-separated; - = nothing) [{ig or '-'}]: ").strip() or ig) if ask else ig
+    ig = "" if ig.strip() == "-" else ig
     from nncq import vcs as vcs_mod
     vc = vcs_mod.detect(root.resolve())
     if ask:
         while True:
-            a = (input(f"  Version control (git / p4 / none) [{vc}]: ").strip().lower() or vc)
+            a = (input(f"  Version control, to notice pulls / syncs (git / p4 / none) [{vc}]: ").strip().lower() or vc)
             if a in vcs_mod.KINDS:
                 vc = a
                 break
@@ -247,13 +328,16 @@ def _pick_profile(found: dict) -> str:
     """Ask for an existing profile, 'new', or an exported profile file to import; returns the profile name or ''."""
     from nncq import profiles
     archives = sorted(profiles.archive_dir().glob("*" + profiles.ARCHIVE_EXT)) if profiles.archive_dir().is_dir() else []
+    if not found and not archives:
+        return ""                               # nothing to choose from: straight to a new one
     if found:
         print("== profiles: " + ", ".join(f"{n} ({p.root or 'workspace not found'})" for n, p in found.items()))
     if archives:
         print("== exported profiles you can import: " + ", ".join(str(f) for f in archives))
     dv = next((n for n, p in found.items() if p.root), "") or "new"
     while True:
-        ans = input(f"  Profile to use, 'new', or a {profiles.ARCHIVE_EXT} file to import [{dv}]: ").strip() or dv
+        ans = input(f"  Codebase profile to use, 'new' for another codebase, or a {profiles.ARCHIVE_EXT} file a "
+                    f"teammate exported [{dv}]: ").strip() or dv
         if ans == "new":
             return ""
         if ans in found:
@@ -271,10 +355,9 @@ def _pick_profile(found: dict) -> str:
               + f"'new' or a {profiles.ARCHIVE_EXT} file")
 
 
-def _workspace(a) -> "object | None":
+def _workspace(a, ask: bool) -> "object | None":
     """Pick, import or create the codebase profile to index (read-only: nncq never writes into the workspace)."""
     from nncq import profiles
-    ask = not a.yes and sys.stdin.isatty()
     name = a.profile or a.name
     if not name and not a.workspace:
         found = profiles.load_all()
@@ -295,28 +378,112 @@ def main(a) -> int:
     asked = _write_env(a.yes, a.lite, full)
     if a.lite:
         _set_env("NNCQ_MODE", "lite")
-    elif full and not asked:       # init.ps1 without -Lite over a lite install: the upgrade (an answer stands)
+    elif full and not asked:       # install.ps1 without -Lite over a lite install: the upgrade (an answer stands)
         _set_env("NNCQ_MODE", "full")
-    os.environ.update({k: v for k, v in config.read_env_file().items() if v})
+    for k, v in config.read_env_file().items():     # the process environment still wins, as everywhere (config.py)
+        if v:
+            os.environ.setdefault(k, v)
     lite = config.settings().lite
     if lite:
-        print("== mode: lite (no torch, no models, no GPU): keyword search + symbol graph + data cross-reference")
+        print("== mode: lite (no torch, no models, no GPU): keyword search + symbol graph + data cross-reference;"
+              " install again without -Lite to add meaning search")
         ok = True
     else:
         ok = _models(a.seed_models)
-    r = _workspace(a)
+    from nncq import profiles, repos
+    start_it = not getattr(a, "no_start", False)
+    # the dashboard's guided tour opens first and ends at Add a codebase: with a server and the sample, the first
+    # codebase is added there, not asked here (--workspace / --profile / --name still pick one for scripted installs)
+    via_tour = start_it and bool(repos.sample_name()) and not (a.workspace or a.profile or a.name)
+    print("\n== codebase: the code nncq indexes (read-only: nothing is written into it)")
+    archives = profiles.archive_dir().is_dir() and any(profiles.archive_dir().glob("*" + profiles.ARCHIVE_EXT))
+    if via_tour and not archives and not any(p.root for p in profiles.load_all().values()):
+        print("   added from the dashboard: it opens with a short guided tour that ends at Add a codebase")
+        r = None
+    else:                                       # a profile here already, or a teammate's export to import
+        r = _workspace(a, _interactive(a.yes))
     from nncq import agents
+    print("\n== agents: let your AI agents query the index (registers the nncq MCP server + a short skill)")
     targets = [t for t in (a.agents or "").split(",") if t.strip()] or (["copilot"] if a.copilot else None)
-    agents.run(targets, ask=not a.yes and sys.stdin.isatty())
-    what = "CPU parse" if lite else "CPU parse, GPU embedding alongside"
-    if r is not None and (a.index or (not a.yes and sys.stdin.isatty() and not r.db.exists() and input(
-            f"  Start indexing now ({what})? [Y/n]: ").strip().lower() in ("", "y", "yes"))):
-        from nncq import cli
-        cli.main(["index", "--name", r.name])
-    print("\nNext:\n  .venv\\Scripts\\nncq index                 (build / refresh the index"
-          + ("" if lite else "; embedding runs alongside") + ")"
-          "\n  copilot                                    (starts nncq itself; dashboard on http://127.0.0.1:"
-          f"{config.settings().port}/: the guided tour, and ➕ Add a codebase in its picker)"
-          "\n  .venv\\Scripts\\nncq agents               (set up Copilot CLI / Claude Code / Visual Studio again)"
-          "\n  .venv\\Scripts\\nncq mcp-config            (for other agents)")
+    agents.run(targets, ask=_interactive(a.yes))
+    index = r is not None and not r.db.exists() and (a.index or (_interactive(a.yes) and input(
+        f"  Index {r.name} now? It runs in the background; progress on the dashboard [Y/n]: ").strip().lower()
+        in ("", "y", "yes")))
+    if not start_it:
+        if index:
+            from nncq import cli
+            cli.main(["index", "--name", r.name])
+        _next(None)
+        return 0 if ok else 1
+    url = start(r if index else None)
+    if url and _interactive(a.yes) and not getattr(a, "no_browser", False):
+        import webbrowser
+        webbrowser.open(url)
+    _next(url)
     return 0 if ok else 1
+
+
+def _api(url: str, path: str, body: "dict | None" = None, timeout: float = 10) -> dict:
+    import urllib.request
+    tok = config.settings().token
+    req = urllib.request.Request(url + path, data=None if body is None else json.dumps(body).encode(),
+                                 method="GET" if body is None else "POST",
+                                 headers={"Content-Type": "application/json",
+                                          **({"Authorization": f"Bearer {tok}"} if tok else {})})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
+def start(r=None) -> str:
+    """The server in the background (`nncq serve --handoff`), unless an nncq already holds the port (an agent's, or
+    `nncq start`); then r is indexed there. Returns the dashboard URL; '' when no server came up (r is then indexed
+    here, in the foreground)."""
+    import time
+    from nncq import cli, sysutil
+    url = f"http://127.0.0.1:{config.settings().port}/"
+    print("\n== server: keeps the dashboard and the index up; the first agent that starts nncq takes it over")
+    s = cli._server()
+    if s:
+        print(f"   already running ({s.get('mode', 'http')}, pid {s['pid']})")
+    else:
+        p = sysutil.spawn([sys.executable, "-m", "nncq", *config.home_args(), "serve", "--handoff"],
+                          config.LOG_DIR / "server.log", detach=True)
+        h: dict = {}
+        for _ in range(240):                    # full mode loads torch first: allow 2 min
+            try:
+                h = _api(url, "health", timeout=2)
+                if h.get("pid"):
+                    break
+            except Exception:
+                pass
+            if p.poll() is not None:
+                break
+            time.sleep(0.5)
+        if not h.get("pid"):
+            print(f"!! the server did not start (log: {config.LOG_DIR / 'server.log'}); later: .venv\\Scripts\\nncq start")
+            if r is not None:
+                cli.main(["index", "--name", r.name])
+            return ""
+        print(f"   started in the background (pid {h['pid']}); log: {config.LOG_DIR / 'server.log'}")
+    if r is not None:
+        try:
+            j = _api(url, "api/add", {"path": str(r.root), "name": r.name})
+        except Exception as e:
+            j = {"error": f"{type(e).__name__}: {e}"}
+        if j.get("error"):
+            print(f"!! the server could not index {r.name} ({j['error']}); indexing here instead")
+            cli.main(["index", "--name", r.name])
+        else:
+            print(f"   indexing {r.name} in the background")
+    return url
+
+
+def _next(url: "str | None") -> None:
+    print("\n== done")
+    if url:
+        print(f"   Dashboard   {url}   (running now; more codebases: its codebase picker -> Add a codebase)")
+    else:
+        print(f"   Dashboard   http://127.0.0.1:{config.settings().port}/   once a server runs "
+              "(.venv\\Scripts\\nncq start, or start your agent)")
+    print("   Agents      start Copilot / Claude Code as usual: they run nncq themselves"
+          "\n   Later       .venv\\Scripts\\nncq status | stop | index <path> | agents | mcp-config")

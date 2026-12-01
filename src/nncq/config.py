@@ -6,9 +6,9 @@ Two folders:
          Default: ROOT. `nncq --home <dir> ...` picks another one; the bundled demo is ROOT/demo, a complete home
          of its own (its workspace, profile, settings and index all live in that folder).
 
-Settings come from the process environment, then HOME/.env, then ROOT/.env (written by `nncq init`), then defaults.
+Settings come from the process environment, then HOME/.env, then ROOT/.env (written by `nncq install`), then defaults.
 Importing this module also points every model / parser cache into the install and switches the Hugging Face stack
-offline, so nothing reaches the network after `nncq init` has fetched the models.
+offline, so nothing reaches the network after `nncq install` has fetched the models.
 """
 from __future__ import annotations
 

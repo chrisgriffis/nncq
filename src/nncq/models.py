@@ -1,6 +1,6 @@
 """NVIDIA Nemotron embedder + cross-encoder reranker, run in-process (no server, no network).
 
-Weights live in ROOT/models/hf (pinned revisions, fetched once by `nncq init`); every load is offline.
+Weights live in ROOT/models/hf (pinned revisions, fetched once by `nncq install`); every load is offline.
 Both models are ~1B params; in bf16 on a GPU each takes ~2.5 GB of VRAM.
 
 The embedder is asymmetric: documents and queries get different internal prompts
