@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -54,7 +55,7 @@ def env(tmp_path):
     port = _free_port()
     (tmp_path / ".env").write_text(f"NNCQ_PORT={port}\nNNCQ_MODE=lite\nNNCQ_WATCH=false\n", encoding="utf-8")
     e = {k: v for k, v in os.environ.items() if not k.startswith("NNCQ_")}
-    e["NNCQ_RUN_DIR"] = str(tmp_path / "run")           # never the real install's registry
+    e["NNCQ_PROCS_ROOT"] = str(tmp_path / "install")   # never the real install's registry or processes
     return tmp_path, port, e
 
 
@@ -105,7 +106,7 @@ def test_stop_all_stops_this_installs_processes_and_nothing_else(env):
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:
         assert _until(lambda: _get(port, "/health").get("owner"))
-        run = home / "run"
+        run = home / "install" / "cache" / "run"
         (run / f"{other.pid}.json").write_text(json.dumps({"pid": other.pid, "start": "an earlier process",
                                                           "role": "http"}), encoding="utf-8")  # a reused pid
         cli = [sys.executable, "-m", "nncq", "--home", str(home), "stop", "--all"]
@@ -185,3 +186,30 @@ def test_a_background_process_opens_no_console_window(tmp_path):
     p = sysutil.spawn([sys.executable, "-c", SHOW, str(tmp_path / "new")], tmp_path / "log.txt", detach=True)
     assert p.wait(60) == 0
     assert (tmp_path / "new").read_text() == "hidden"
+
+
+def test_stop_all_also_stops_unregistered_processes_running_from_the_install_folder(tmp_path):
+    """What keeps the folder from being deleted: an nncq from before the registry, the nncq.exe / venv launchers."""
+    import shutil
+    src = shutil.which("ping" if sys.platform == "win32" else "sleep")
+    inst = tmp_path / "install"
+    (inst / "bin").mkdir(parents=True)
+    exe = inst / "bin" / Path(src).name
+    shutil.copy2(src, exe)
+    outside = subprocess.Popen([src, *(["-n", "120", "127.0.0.1"] if sys.platform == "win32" else ["120"])],
+                               stdout=subprocess.DEVNULL)
+    inside = subprocess.Popen([str(exe), *(["-n", "120", "127.0.0.1"] if sys.platform == "win32" else ["120"])],
+                              stdout=subprocess.DEVNULL)
+    e = {**os.environ, "NNCQ_PROCS_ROOT": str(inst)}
+    try:
+        time.sleep(0.5)
+        cli = [sys.executable, "-m", "nncq", "stop", "--all"]
+        dry = subprocess.run([*cli, "--dry-run"], env=e, capture_output=True, text=True, timeout=60).stdout
+        assert f"pid {inside.pid} " in dry and "unregistered" in dry and f"pid {outside.pid} " not in dry, dry
+        out = subprocess.run(cli, env=e, capture_output=True, text=True, timeout=60).stdout
+        assert "stopped 1 process" in out, out
+        assert inside.wait(15) is not None and outside.poll() is None
+    finally:
+        for p in (inside, outside):
+            if p.poll() is None:
+                p.kill()

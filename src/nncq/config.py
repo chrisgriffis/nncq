@@ -82,6 +82,34 @@ def home_args() -> list[str]:
 
 use_home(ROOT)
 
+def _temp_outside() -> None:
+    """A TEMP / TMP / TMPDIR inside this install (an old installer run in the same terminal left it there) would put
+    this process's and its children's temp files in the folder and hold them open: back to the system's."""
+    root = os.path.normcase(str(ROOT.resolve()))
+    for k in ("TEMP", "TMP", "TMPDIR"):
+        v = os.environ.get(k)
+        if v and os.path.normcase(os.path.abspath(v)).startswith(root + os.sep):
+            local = os.environ.get("LOCALAPPDATA")
+            if os.name == "nt" and local:
+                os.environ[k] = os.path.join(local, "Temp")
+            else:
+                os.environ.pop(k)
+    import tempfile
+    tempfile.tempdir = None                         # re-read on next use
+
+
+_temp_outside()
+_OWN_ENV = [k for k in ("HF_HOME", "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY",
+                        "HF_HUB_DISABLE_SYMLINKS_WARNING", "HF_HUB_DISABLE_PROGRESS_BARS", "TRANSFORMERS_VERBOSITY",
+                        "TORCH_HOME", "TOKENIZERS_PARALLELISM") if k not in os.environ]
+
+
+def user_env() -> dict:
+    """The environment for an application started for the user (an editor, Explorer): without what nncq set for
+    itself (its model and cache paths, offline switches, .env settings)."""
+    return {k: v for k, v in os.environ.items() if k not in _OWN_ENV and k not in _from_files}
+
+
 os.environ.setdefault("HF_HOME", str(HF_HOME))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")

@@ -13,7 +13,8 @@ from pathlib import Path
 
 from nncq import config, sysutil
 
-RUN_DIR = Path(os.environ.get("NNCQ_RUN_DIR") or config.ROOT / "cache" / "run")    # NNCQ_RUN_DIR: tests only
+ROOT = Path(os.environ.get("NNCQ_PROCS_ROOT") or config.ROOT)     # the install folder; NNCQ_PROCS_ROOT: tests only
+RUN_DIR = ROOT / "cache" / "run"
 
 
 def _file(pid: int) -> Path:
@@ -71,20 +72,36 @@ def running() -> list[dict]:
     return out
 
 
-ORDER = {"relay": 0, "stdio": 1, "http": 1, "background": 1, "demo": 2, "prepare": 2, "worker": 3}
+def strays(known: set[int] | None = None) -> list[dict]:
+    """Processes running an executable from inside this install folder that did not register (an nncq from before
+    the registry; on Windows the nncq.exe and venv launchers above each Python, a tool unpacked under cache/): what
+    keeps the folder from being deleted. Never this process or the ones above it (the command running now)."""
+    ps = sysutil.processes()
+    mine = sysutil.ancestors(ps)
+    root = os.path.normcase(str(ROOT.resolve())) + os.sep
+    return [{"pid": pid, "start": sysutil.proc_start(pid), "role": "unregistered", "home": "", "cmd": exe,
+             "since": time.time()}
+            for pid, _, exe in ps
+            if exe and pid not in mine and pid not in (known or set())
+            and os.path.normcase(os.path.abspath(exe)).startswith(root)]
+
+
+ORDER = {"unregistered": 0, "relay": 0, "stdio": 1, "http": 1, "background": 1, "demo": 2, "prepare": 2, "worker": 3}
 
 
 def stop_all(dry_run: bool = False, log=print) -> int:
     """Stop every running process of this install (relays first, so none takes the port over from a stopped server).
     Returns how many were (or, with dry_run, would be) stopped."""
-    ps = sorted(running(), key=lambda e: ORDER.get(e.get("role", ""), 9))
+    reg = running()
+    ps = sorted(reg + strays({e["pid"] for e in reg}), key=lambda e: ORDER.get(e.get("role", ""), 9))
     if not ps:
         log("no nncq process of this install is running")
         return 0
     for e in ps:
         age = time.time() - e.get("since", time.time())
-        log(f"{'would stop' if dry_run else 'stopping'}  pid {e['pid']:<7} {e.get('role', '?'):<10} "
-            f"up {_age(age):<6} home {e.get('home', '?')}  ({e.get('cmd', '')})")
+        log(f"{'would stop' if dry_run else 'stopping'}  pid {e['pid']:<7} {e.get('role', '?'):<12} "
+            + (f"up {_age(age):<6} home {e.get('home', '?')}  ({e.get('cmd', '')})" if e.get("home")
+               else f"runs {e.get('cmd', '')}"))
     if dry_run:
         return len(ps)
     for e in ps:

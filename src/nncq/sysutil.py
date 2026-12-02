@@ -224,12 +224,14 @@ BREAKAWAY = 0x01000000              # CREATE_BREAKAWAY_FROM_JOB: a child that ou
 def launch(cmd: list[str], shell: bool = False) -> subprocess.Popen:
     """Start an application for the user (an editor, Explorer, a file's default app): never in the server's job, so
     it stays open when the server ends. Windows: falls back to an ordinary child where an outer job forbids it."""
+    from nncq import config
+    kw: dict = {"shell": shell, "stdin": subprocess.DEVNULL, "env": config.user_env()}
     if not WINDOWS:
-        return subprocess.Popen(cmd, shell=shell, start_new_session=True, stdin=subprocess.DEVNULL)
+        return subprocess.Popen(cmd, start_new_session=True, **kw)
     try:
-        return subprocess.Popen(cmd, shell=shell, creationflags=BREAKAWAY, stdin=subprocess.DEVNULL)
+        return subprocess.Popen(cmd, creationflags=BREAKAWAY, **kw)
     except OSError:
-        return subprocess.Popen(cmd, shell=shell, stdin=subprocess.DEVNULL)
+        return subprocess.Popen(cmd, **kw)
 
 
 def exit_with_parent(parent: int = 0) -> None:
@@ -246,3 +248,69 @@ def exit_with_parent(parent: int = 0) -> None:
             if (not pid_alive(parent)) if WINDOWS else os.getppid() != parent:
                 os._exit(0)
     threading.Thread(target=watch, daemon=True, name="parent-watch").start()
+
+
+def processes() -> list[tuple[int, int, str]]:
+    """Every process this user can see: (pid, parent pid, executable path; '' when it can't be read)."""
+    out = []
+    if WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_wchar * 260)]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        snap = k32.CreateToolhelp32Snapshot(0x2, 0)                  # TH32CS_SNAPPROCESS
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return out
+        try:
+            e = Entry()
+            e.dwSize = ctypes.sizeof(Entry)
+            ok = k32.Process32FirstW(wintypes.HANDLE(snap), ctypes.byref(e))
+            while ok:
+                exe = ""
+                h = k32.OpenProcess(0x1000, False, e.th32ProcessID)
+                if h:
+                    buf = ctypes.create_unicode_buffer(32768)
+                    n = wintypes.DWORD(len(buf))
+                    if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                        exe = buf.value
+                    k32.CloseHandle(wintypes.HANDLE(h))
+                out.append((int(e.th32ProcessID), int(e.th32ParentProcessID), exe))
+                ok = k32.Process32NextW(wintypes.HANDLE(snap), ctypes.byref(e))
+        finally:
+            k32.CloseHandle(wintypes.HANDLE(snap))
+        return out
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/stat", "rb") as f:
+                ppid = int(f.read().rsplit(b")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        try:
+            exe = os.readlink(f"/proc/{d}/exe")
+        except OSError:
+            exe = ""
+        out.append((int(d), ppid, exe))
+    return out
+
+
+def ancestors(ps: list[tuple[int, int, str]] | None = None) -> set[int]:
+    """This process and the chain of processes above it (on Windows: the console-script and venv launchers)."""
+    parent = {p: pp for p, pp, _ in (ps if ps is not None else processes())}
+    seen, p = set(), os.getpid()
+    while p and p not in seen:
+        seen.add(p)
+        p = parent.get(p, 0)
+    return seen
