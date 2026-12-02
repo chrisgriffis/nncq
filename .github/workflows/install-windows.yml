@@ -45,6 +45,7 @@ jobs:
           findstr /C:"no NVIDIA GPU: lite mode" out.txt || exit /b 1
           findstr /C:"lite mode: skipping torch" out.txt || exit /b 1
           findstr /C:"installing torch" out.txt && exit /b 1
+          exit /b 0
 
       - name: no usable Python at all -> python.org's signed CPython into the folder (fresh copy of the checkout)
         shell: cmd
