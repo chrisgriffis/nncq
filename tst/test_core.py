@@ -300,7 +300,7 @@ def test_agents_setup_merges_configs_and_installs_skill(tmp_path, monkeypatch):
     cfg.write_text(json.dumps({"mcpServers": {"other": {"type": "local", "command": "x"}}}), encoding="utf-8")
     assert agents.run(["copilot", "claude", "vs"], ask=False) == 0
     data = json.loads(cfg.read_text(encoding="utf-8"))
-    assert set(data["mcpServers"]) == {"other", "nncq"} and data["mcpServers"]["nncq"]["args"] == ["serve", "--stdio"]
+    assert set(data["mcpServers"]) == {"other", "nncq"} and data["mcpServers"]["nncq"]["args"] == ["-m", "nncq", "serve", "--stdio"]
     assert (cfg.parent / "mcp-config.json.bak-nncq").exists()
     assert json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))["servers"]["nncq"]["type"] == "stdio"
     for d in (".copilot", ".claude"):

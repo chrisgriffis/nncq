@@ -42,7 +42,7 @@ jobs:
           if not "%rc%"=="0" exit /b 1
           findstr /C:"== base python" out.txt || exit /b 1
 
-      - name: no usable Python at all -> repo-local Python 3.12 via uv (fresh copy of the checkout)
+      - name: no usable Python at all -> python.org's signed CPython into the folder (fresh copy of the checkout)
         shell: cmd
         run: |
           robocopy . ..\fresh /E /XD .venv cache pyshim /NFL /NDL /NJH /NJS /NP > nul
@@ -52,8 +52,18 @@ jobs:
           set rc=%ERRORLEVEL%
           type out.txt
           if not "%rc%"=="0" exit /b 1
-          findstr /C:"downloading uv" out.txt || exit /b 1
+          findstr /C:"python.org, signed" out.txt || exit /b 1
           findstr /C:"cache\tools\python" out.txt || exit /b 1
+
+      - name: the downloaded Python is signed by the PSF (Smart App Control runs it; uv's unsigned builds it blocks)
+        shell: powershell
+        run: |
+          $exe = Get-ChildItem ..\fresh\cache\tools\python -Recurse -Filter python.exe | Select-Object -First 1
+          foreach ($f in @($exe.FullName, (Join-Path $exe.DirectoryName "python313.dll"), "..\fresh\.venv\Scripts\python.exe")) {
+            $s = Get-AuthenticodeSignature $f
+            "$f : $($s.Status) $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notmatch "Python Software Foundation") { exit 1 }
+          }
 
       - name: install -> background server -> an agent's stdio copy takes it over
         shell: cmd

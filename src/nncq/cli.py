@@ -317,9 +317,10 @@ def cmd_mcp_config(a):
     s = config.settings()
     url = f"http://{'127.0.0.1' if s.host in ('0.0.0.0', '::') else s.host}:{s.port}/mcp"
     hdr = {"Authorization": f"Bearer {s.token}"} if s.token else None
-    exe = str(Path(sys.executable).parent / ("nncq.exe" if sys.platform == "win32" else "nncq"))
+    from nncq import agents
+    exe = agents.exe()
     http = {"type": "http", "url": url, "tools": ["*"], **({"headers": hdr} if hdr else {})}
-    args = [*config.home_args(), "serve", "--stdio"]
+    args = agents.server_args()
     stdio = {"type": "local", "command": exe, "args": args, "tools": ["*"]}
     print("# Copilot CLI (recommended): ~/.copilot/mcp-config.json  (or: nncq install --copilot)")
     print("# Copilot starts nncq over stdio; nncq, its embedding worker and the dashboard exit with Copilot.")
