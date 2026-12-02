@@ -50,8 +50,10 @@ def main() -> int:
     a = ap.parse_args()
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))      # killed: still stop the server (finally below)
-    from nncq import config
+    from nncq import config, procs, sysutil
     config.use_home(HERE)
+    procs.register("prepare" if a.prepare else "demo")      # `nncq stop --all` covers it
+    sysutil.own_children()                                   # its index / seeding / demo server go with it
     url = f"http://127.0.0.1:{config.settings().port}/"
     lock = config.DATA_DIR / REPO / "preparing"     # other homes show the sample once this is gone (nncq.sample)
     lock.parent.mkdir(parents=True, exist_ok=True)

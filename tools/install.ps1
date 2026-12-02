@@ -42,6 +42,17 @@ param(
   [switch]$NoStart
 )
 $ErrorActionPreference = "Stop"
+# what this script sets in $env: is put back when it ends (Done), however it ends: run directly in a pwsh session it
+# would otherwise stay there, and everything started from that terminal later (agents, their nncq, a browser) would
+# keep temp files inside this folder, which then can't be deleted
+$EnvKeep = @{}
+foreach ($k in "TEMP", "TMP", "PIP_CACHE_DIR", "PIP_DISABLE_PIP_VERSION_CHECK", "PIP_PREFER_BINARY", "HF_HOME",
+               "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_BIN_DIR") {
+  $EnvKeep[$k] = [Environment]::GetEnvironmentVariable($k, "Process")
+}
+function Restore-Env {
+  foreach ($k in $EnvKeep.Keys) { [Environment]::SetEnvironmentVariable($k, $EnvKeep[$k], "Process") }
+}
 $Root = Split-Path $PSScriptRoot -Parent          # this script lives in tools\; everything else is relative to the repo
 Set-Location $Root
 
@@ -54,6 +65,7 @@ try {
   $Clicked = $cmd.Name -eq "cmd.exe" -and $up -and $up.Name -eq "explorer.exe"
 } catch { }
 function Done([int]$code) {
+  Restore-Env
   if ($Clicked) {
     Write-Host ""
     Read-Host $(if ($code) { "Install failed (exit $code). Press Enter to close" } else { "Done. Press Enter to close" }) | Out-Null
@@ -237,6 +249,20 @@ if ($Lite) {
 
 Write-Host "== installing nncq"
 & $Py -m pip install -e $Extras --quiet; if ($LASTEXITCODE) { throw "nncq install failed" }
+# nncq.cmd next to install.cmd: the one command from here on (.\nncq status, from anywhere by its full path). It
+# finds this folder's environment itself; if that is gone or broken it says to run install.cmd again.
+$NncqCmd = @(                    # goto, not an if ( ) block: a folder path with ")" in it would end the block
+  '@echo off',
+  'rem nncq: written by install.cmd. Usage: nncq ^<command^> (nncq --help). Works from any folder.',
+  'if exist "%~dp0.venv\Scripts\nncq.exe" goto run',
+  'echo nncq is not installed in "%~dp0", or the install is broken: run install.cmd there. 1>&2',
+  'exit /b 1',
+  ':run',
+  '"%~dp0.venv\Scripts\nncq.exe" %*',
+  'exit /b %ERRORLEVEL%'
+)
+[IO.File]::WriteAllText((Join-Path $Root "nncq.cmd"), (($NncqCmd -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)
+Write-Host "   nncq.cmd: your nncq command (.\nncq status, .\nncq stop --all, .\nncq --help)"
 if ($EnvOnly) { Done 0 }
 
 $initArgs = @("-m", "nncq", "install")
@@ -245,5 +271,6 @@ if ($Agents) { $initArgs += @("--agents", $Agents) }
 if ($SeedModels) { $initArgs += @("--seed-models", $SeedModels) }
 if ($Yes) { $initArgs += "--yes" }
 if ($NoStart) { $initArgs += "--no-start" }
+Restore-Env        # nncq install needs none of it, and the server and browser it starts inherit its environment
 & $Py @initArgs
 Done $LASTEXITCODE

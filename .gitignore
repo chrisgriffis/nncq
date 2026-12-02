@@ -1,6 +1,8 @@
 .venv/
 cache/
 .env
+# written by install.cmd: the nncq command for this folder
+/nncq.cmd
 __pycache__/
 *.egg-info/
 .pytest_cache/

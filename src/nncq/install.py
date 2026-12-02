@@ -471,7 +471,7 @@ def start(r=None) -> str:
             time.sleep(0.5)
         if not h.get("pid"):
             print(f"!! the server did not start (log: {config.LOG_DIR / 'server.log'}); is port "
-                  f"{config.settings().port} taken? Set NNCQ_PORT in {config.ENV_FILE}, then .venv\\Scripts\\nncq start")
+                  f"{config.settings().port} taken? Set NNCQ_PORT in {config.ENV_FILE}, then .\\nncq start")
             if r is not None:
                 cli.main(["index", "--name", r.name])
             return ""
@@ -495,6 +495,6 @@ def _next(url: "str | None") -> None:
         print(f"   Dashboard   {url}   (running now; more codebases: its codebase picker -> Add a codebase)")
     else:
         print(f"   Dashboard   http://127.0.0.1:{config.settings().port}/   once a server runs "
-              "(.venv\\Scripts\\nncq start, or start your agent)")
+              "(.\\nncq start, or start your agent)")
     print("   Agents      start Copilot / Claude Code as usual: they run nncq themselves"
-          "\n   Later       .venv\\Scripts\\nncq status | stop | index <path> | agents | mcp-config")
+          f"\n   Later       {config.ROOT / 'nncq.cmd'} status | stop | index <path> | agents | mcp-config")

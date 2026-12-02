@@ -182,7 +182,9 @@ def _apply(store: Store, root: Path, todo: list[tuple[str, str, tuple[int, int]]
 def _pool(n: int) -> ProcessPoolExecutor | None:
     """A parser pool with a worker that really started, else None. A spawned worker can hang in its start-up (on
     Windows, a stdin pipe this process is reading: see server._child_stdin_nul); an update must not wait on it."""
-    pool = ProcessPoolExecutor(n)
+    from nncq import sysutil
+    pool = ProcessPoolExecutor(n, initializer=sysutil.exit_with_parent,   # parsers go with a killed indexer
+                               initargs=(os.getpid(),))
     try:
         pool.submit(os.getpid).result(timeout=POOL_START_S)
         return pool

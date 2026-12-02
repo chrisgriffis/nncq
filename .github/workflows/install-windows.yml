@@ -3,7 +3,7 @@
 name: install (windows)
 on:
   pull_request:
-    paths: [install.cmd, tools/install.ps1, pyproject.toml, "src/nncq/**", tools/check_handoff.py, .github/workflows/install-windows.yml]
+    paths: [install.cmd, tools/install.ps1, .gitignore, pyproject.toml, "src/nncq/**", tools/check_handoff.py, .github/workflows/install-windows.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -71,7 +71,18 @@ jobs:
           type out.txt
           if not "%rc%"=="0" exit /b 1
           findstr /C:"started in the background" out.txt || exit /b 1
-          .venv\Scripts\nncq stop || exit /b 1
+          call nncq.cmd stop || exit /b 1
+
+      - name: nncq.cmd is the command; without the environment it says to run install.cmd
+        shell: cmd
+        run: |
+          call nncq.cmd --help > out.txt 2>&1 || (type out.txt & exit /b 1)
+          findstr /C:"usage: nncq" out.txt || exit /b 1
+          mkdir "..\no venv (x86)" & copy /y nncq.cmd "..\no venv (x86)\" > nul
+          call "..\no venv (x86)\nncq.cmd" status > out.txt 2>&1
+          if not errorlevel 1 exit /b 1
+          type out.txt
+          findstr /C:"run install.cmd there" out.txt || exit /b 1
 
       - name: tests (sample index first)
         shell: cmd

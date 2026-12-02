@@ -9,7 +9,10 @@ stdio (`nncq serve --stdio`, what Copilot launches): the first copy binds the po
 someone opens the page, the port is a bare listening socket; the first request starts the web app in-process on
 that socket. Everything lives in the MCP process: when the client exits (stdin closes) the server stops its
 worker and exits, taking the dashboard with it; the worker also exits by itself if its parent disappears.
-Other stdio copies answer queries only and take over the port if the owner goes away.
+Other stdio copies of the same install and home are relays: they forward every tool call to the owner (its /mcp
+endpoint, on the port) instead of answering it themselves, so the models are loaded once, by the owner; the
+first relay to find the port free (the owner exited or was killed) becomes the owner and the others relay to it.
+A copy facing another install's nncq, or a program that is not nncq, answers queries itself (standby).
 HTTP (`nncq serve` / `nncq start`): a standalone server for several clients; MCP at /mcp, dashboard at /.
 Background (`nncq serve --handoff`, what `nncq install` starts at the end): an HTTP server that keeps the dashboard
 up until an agent starts nncq over stdio; that stdio copy asks it to leave (POST /handoff) and takes the port over.
@@ -1086,8 +1089,19 @@ def _ask_handoff(port: int) -> bool:
 
 def _uvicorn(app, sock: socket.socket) -> None:
     import uvicorn
-    cfg = uvicorn.Config(app, log_level="warning", lifespan="off" if _info["mode"] == "stdio" else "on")
+    cfg = uvicorn.Config(app, log_level="warning", lifespan="on")      # on: /mcp's session manager
     uvicorn.Server(cfg).run(sockets=[sock])
+
+
+def _web_app(handoff: bool = False):
+    """Everything on the port, in every mode: MCP over HTTP at /mcp (agents of `nncq start`, and relays), /health,
+    the dashboard and the Model explorer."""
+    from nncq import dashboard
+    from nncq.uml import web as uml_web
+    app = _mcp.streamable_http_app()
+    app.router.routes.extend([_health_route(), *([_handoff_route()] if handoff else []), *uml_web.routes(web_tool),
+                              *dashboard.routes(snapshot, control, web_tool)])
+    return app
 
 
 def _lazy_dashboard(sock: socket.socket) -> None:
@@ -1098,11 +1112,8 @@ def _lazy_dashboard(sock: socket.socket) -> None:
             break
     else:
         return
-    from nncq import dashboard
-    from nncq.uml import web as uml_web
-    _log(f"dashboard: first request, starting web server on {_info['dashboard']}")
-    app = _token_gate(dashboard.app(snapshot, control, web_tool, [_health_route(), *uml_web.routes(web_tool)]),
-                      config.settings().token)
+    _log(f"dashboard: first request, starting web server on {_info['dashboard']} (and /mcp for relays)")
+    app = _token_gate(_web_app(), config.settings().token)
     try:
         _uvicorn(app, sock)
     except Exception:
@@ -1111,7 +1122,13 @@ def _lazy_dashboard(sock: socket.socket) -> None:
 
 def _become_owner(sock: socket.socket | None) -> None:
     s = config.settings()
+    if _info.get("relay"):
+        _log(f"relay: the owner is gone; taking the port over (pid {os.getpid()})")
     _owner.set()
+    _info["relay"] = False
+    if _info["mode"] == "stdio":
+        from nncq import procs
+        procs.set_role("stdio")
     host = "127.0.0.1" if s.host in ("0.0.0.0", "::") else s.host
     _info["dashboard"] = f"http://{host}:{s.port}/"
     config.SERVER_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -1135,23 +1152,33 @@ def _become_owner(sock: socket.socket | None) -> None:
 
 
 def _claim_loop() -> None:
-    """stdio: become the owner now if the port is free, else stand by and take over when it frees up."""
+    """stdio: become the owner now if the port is free; relay to this install's owner while it holds it; else stand
+    by. Takes over whenever the port frees up (a relay checks every 2 s)."""
     s = config.settings()
     announced = False
     while not _stop.is_set():
-        sock = _bind(s.host, s.port)
-        if sock is not None:
-            _become_owner(sock)
+        if _try_own():
             return
         h = _health_of(s.port)
+        if h.get("mode") in ("stdio", "http") and h.get("home") == str(config.HOME.resolve()) and h.get("owner"):
+            if not _info.get("relay"):
+                _info["relay"] = True
+                _info["holder"] = f"pid {h['pid']}, {h['mode']}"
+                from nncq import procs
+                procs.set_role("relay")
+                _log(f"relay: tool calls go to the owner (pid {h['pid']}, {h['mode']}) on port {s.port}; "
+                     "this copy takes over if it goes away")
+            _stop.wait(2)
+            continue
+        if _info.get("relay"):
+            _info["relay"] = False
+            announced = False
         if h.get("mode") == "background" and h.get("home") == str(config.HOME.resolve()) and _ask_handoff(s.port):
             _log(f"handoff: the background nncq (pid {h['pid']}) is leaving port {s.port}; taking over")
             for _ in range(60):                 # it exits within a second; give it 30 s
                 if _stop.wait(0.5):
                     return
-                sock = _bind(s.host, s.port)
-                if sock is not None:
-                    _become_owner(sock)
+                if _try_own():
                     return
             _log(f"handoff: port {s.port} still held after 30 s")
         if not announced:
@@ -1165,8 +1192,77 @@ def _claim_loop() -> None:
         _stop.wait(15)
 
 
+_own_lock = threading.Lock()
+
+
+def _try_own() -> bool:
+    """Bind the port and become the owner (once; the claim loop and a relay's failed call may race to it)."""
+    with _own_lock:
+        if _owner.is_set():
+            return True
+        sock = _bind(config.settings().host, config.settings().port)
+        if sock is None:
+            return False
+        _become_owner(sock)
+        return True
+
+
+class _OwnerGone(Exception):
+    pass
+
+
+async def _forward(name: str, args: dict):
+    """A relay's tool call, answered by the owner's /mcp: the agent gets exactly what the owner returns."""
+    import datetime
+
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamablehttp_client
+    s = config.settings()
+    url = f"http://127.0.0.1:{s.port}/mcp"
+    hdr = {"Authorization": f"Bearer {s.token}"} if s.token else None
+    try:
+        async with streamablehttp_client(url, headers=hdr, timeout=10, sse_read_timeout=1800) as (rd, wr, _):
+            async with ClientSession(rd, wr) as cs:
+                await cs.initialize()
+                return await cs.call_tool(name, args, read_timeout_seconds=datetime.timedelta(seconds=1800))
+    except Exception as e:
+        h = await anyio.to_thread.run_sync(_health_of, s.port)
+        if not (h.get("home") == str(config.HOME.resolve()) and h.get("owner")):
+            raise _OwnerGone(str(e)) from None
+        raise
+
+
+def _relay(mcp: FastMCP) -> None:
+    """Route tool calls to the owner while this copy is a relay; if the owner is gone, the first relay to bind the
+    port owns it and answers itself (the rest relay to it); a relay that can't reach any owner for 30 s answers
+    itself too."""
+    from mcp import types as T
+    srv = mcp._mcp_server
+    local = srv.request_handlers[T.CallToolRequest]
+
+    async def call(req):
+        end = time.time() + 30
+        while _info.get("relay") and not _owner.is_set() and time.time() < end:
+            try:
+                return T.ServerResult(await _forward(req.params.name, req.params.arguments or {}))
+            except _OwnerGone as e:
+                _log(f"relay: a call to the owner failed ({str(e)[:120]}): the owner is gone")
+                if await anyio.to_thread.run_sync(_try_own):
+                    break
+                await anyio.sleep(1)            # another relay won it: relay to that one
+            except Exception as e:
+                traceback.print_exc()
+                return T.ServerResult(T.CallToolResult(content=[T.TextContent(
+                    type="text", text=f"error: relaying {req.params.name} to the nncq owner failed: "
+                                      f"{type(e).__name__}: {e}")], isError=True))
+        return await local(req)
+    srv.request_handlers[T.CallToolRequest] = call
+
+
 def _shutdown() -> None:
     _stop.set()
+    from nncq import procs
+    procs.unregister()                  # the exits below are os._exit: no atexit
     for name, proc in list(_workers.items()):
         try:
             if proc.poll() is None:
@@ -1208,13 +1304,14 @@ def _serve_stdio(mcp: FastMCP) -> None:
     """MCP owns the real stdout; anything else printed (ours, libraries, C code) goes to the log file."""
     config.LOG_DIR.mkdir(parents=True, exist_ok=True)
     proto = os.fdopen(os.dup(1), "wb")
-    logf = open(config.LOG_DIR / "server.log", "a", encoding="utf-8", buffering=1)
+    logf = open(sysutil.append_fd(config.LOG_DIR / "server.log"), "w", encoding="utf-8", buffering=1)  # shared
     os.dup2(logf.fileno(), 1)          # on Windows this also makes the log children's standard output
     sys.stdout = logf
     _log(f"--- nncq stdio MCP server, pid {os.getpid()}")
     _child_stdin_nul()
     from nncq import models
     _log(f"ML stack loaded in {models.preload():.1f}s")       # before any other thread exists: see models.preload
+    _relay(mcp)
     threading.Thread(target=_claim_loop, daemon=True, name="claim").start()
 
     async def main():
@@ -1239,6 +1336,9 @@ def serve(stdio: bool = False, handoff: bool = False) -> None:
     if handoff and (stdio or not config.is_loopback(s.host) or s.public):
         raise SystemExit("--handoff is for a local HTTP server only (not --stdio, NNCQ_PUBLIC or a non-loopback host)")
     _info["mode"] = "stdio" if stdio else "background" if handoff else "http"
+    from nncq import procs
+    procs.register(_info["mode"])                   # `nncq stop --all`
+    _info["children"] = sysutil.own_children()      # workers, parsers, rg: gone with this process, even a hard kill
     mcp = build(stdio)
     if stdio:
         _serve_stdio(mcp)
@@ -1251,11 +1351,7 @@ def serve(stdio: bool = False, handoff: bool = False) -> None:
     from nncq import models
     models.preload()                # before any other thread exists: see models.preload
     _become_owner(None)
-    from nncq import dashboard
-    from nncq.uml import web as uml_web
-    app = mcp.streamable_http_app()
-    app.router.routes.extend([_health_route(), *([_handoff_route()] if handoff else []), *uml_web.routes(web_tool),
-                              *dashboard.routes(snapshot, control, web_tool)])
+    app = _web_app(handoff)
     print(f"nncq MCP server on {_info['mcp_url']}, dashboard {_info['dashboard']}", flush=True)
     try:
         _uvicorn(_token_gate(app, s.token), sock)

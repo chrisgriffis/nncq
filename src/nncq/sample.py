@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from nncq import config, repos
+from nncq import config, repos, sysutil
 
 LOCK_S = 600            # a prepare run that has not finished in this long is taken as dead
 LOG = config.DEMO / "cache" / "logs" / "prepare.log"
@@ -57,9 +57,17 @@ def prepare() -> bool:
         f.flush()
         lock_file().parent.mkdir(parents=True, exist_ok=True)
         lock_file().write_text(str(os.getpid()), encoding="utf-8")      # run.py rewrites it, and removes it when done
+        cmd = [sys.executable, str(config.DEMO / "run.py"), "--prepare", "--no-browser"]
         try:
-            subprocess.Popen([sys.executable, str(config.DEMO / "run.py"), "--prepare", "--no-browser"], cwd=config.DEMO,
-                             env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, **kw)
+            try:                # Windows: out of the server's job (sysutil.own_children): it finishes on its own
+                subprocess.Popen(cmd, cwd=config.DEMO, env=env, stdin=subprocess.DEVNULL, stdout=f,
+                                 stderr=subprocess.STDOUT, **({**kw, "creationflags": kw["creationflags"] |
+                                                               sysutil.BREAKAWAY} if os.name == "nt" else kw))
+            except OSError:     # an outer job that forbids breakaway: it goes with the server, the next one retries
+                if os.name != "nt":
+                    raise
+                subprocess.Popen(cmd, cwd=config.DEMO, env=env, stdin=subprocess.DEVNULL, stdout=f,
+                                 stderr=subprocess.STDOUT, **kw)
         except OSError as e:
             f.write(f"!! could not start: {e}\n")
             lock_file().unlink(missing_ok=True)

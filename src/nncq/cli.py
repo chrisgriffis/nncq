@@ -90,7 +90,10 @@ def cmd_update(a):
 
 
 def cmd_work(a):
-    from nncq import worker
+    from nncq import procs, sysutil, worker
+    procs.register("worker")
+    if a.parent:
+        sysutil.exit_with_parent(a.parent)      # even when the server was killed hard
     _p(worker.run(_repo(a.repo), once=a.once, max_batches=a.max_batches, parent=a.parent))
     return 0
 
@@ -121,7 +124,10 @@ def cmd_start(a):
 
 
 def cmd_stop(a):
-    from nncq import repos, sysutil, worker
+    from nncq import procs, repos, sysutil, worker
+    if a.all or a.dry_run:
+        procs.stop_all(dry_run=a.dry_run)
+        return 0
     s = _server()
     if s and s.get("mode") == "stdio" and not a.force:
         print(f"server (pid {s['pid']}) is owned by an MCP client over stdio and exits with it; --force to kill anyway")
@@ -440,6 +446,9 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_parser(name, help=h).set_defaults(fn=fn)
     p = sub.add_parser("stop", help="stop the server and embedding workers")
     p.add_argument("--force", action="store_true", help="also kill a server owned by an MCP client over stdio")
+    p.add_argument("--all", action="store_true", help="every running nncq process of this install (servers, agents' "
+                   "copies and relays, workers, the sample's preparation, any home); none of another install's")
+    p.add_argument("--dry-run", action="store_true", help="with --all: only list what would be stopped")
     p.set_defaults(fn=cmd_stop)
 
     for name, fn, h in (("status", cmd_status, "index, embedding and server status"),
