@@ -69,7 +69,7 @@ git clone https://github.com/chrisgriffis/nncq.git; cd nncq
 .\install.cmd         # asks lite (~150 MB, any machine) or full (~14 GB, NVIDIA GPU); -Lite / -Full to skip the question
 ```
 
-`install` asks a few short questions, registers nncq with the agents it finds (Copilot CLI, Claude Code, Visual Studio), skills included, then starts nncq in the background and opens the dashboard: a short guided tour that ends at **Add a codebase**. A lite index takes minutes. When your agent starts nncq itself, its copy takes over from the background one; there is no service to install, and the network is never used again.
+When it's done, **`nncq.cmd`** sits next to `install.cmd`: that's the nncq command (`.\nncq status`, `.\nncq --help`; from another folder, by its full path). `install` asks a few short questions, registers nncq with the agents it finds (Copilot CLI, Claude Code, Visual Studio), skills included, then starts nncq in the background and opens the dashboard: a short guided tour that ends at **Add a codebase**. A lite index takes minutes. When your agent starts nncq itself, its copy takes over from the background one; there is no service to install, and the network is never used again.
 
 To look before installing: the [live demo](https://demo.nncq.chrisgriffis.co), or double-click `demo\demo.cmd` (Linux / macOS: `demo/demo.sh`) for the same thing locally, isolated from everything else.
 
@@ -426,7 +426,7 @@ Over stdio, nncq runs **inside** the agent's MCP process and exits with it, stop
 - The network is used **only during `install`**: pip packages, a one-time download of the pinned model revisions (full mode) and one pinned, sha256-verified Mermaid build. After that the Hugging Face stack is forced offline and models load from the repo folder.
 - No cloud APIs, no telemetry, no external services. The server binds to `127.0.0.1`; a non-loopback bind is refused unless `NNCQ_TOKEN` is set (or `NNCQ_PUBLIC=1`, the read-only mode the hosted demo uses). File actions in the dashboard (reveal, open, edit, VCS) work on a loopback host only, on an explicit click.
 - For a machine with no internet, copy the models with `install.cmd -SeedModels <hub dir>`; pip still needs a wheel cache or mirror.
-- Everything lives inside the clone (`.venv/`, `cache/`, `.env`): deleting the folder uninstalls it. Windows won't delete a folder while a process runs from it: close your agents' sessions (each runs its own nncq) or run `.venv\Scripts\nncq stop --all` first. No shared server, on purpose: nncq adds no new place your code or index goes. An index leaves only as a file you [export](#share-an-index-export-and-import) yourself, encrypted and without source.
+- Everything lives inside the clone (`.venv/`, `cache/`, `.env`): deleting the folder uninstalls it. Windows won't delete a folder while a process runs from it: close your agents' sessions (each runs its own nncq) or run `.\nncq stop --all` first. No shared server, on purpose: nncq adds no new place your code or index goes. An index leaves only as a file you [export](#share-an-index-export-and-import) yourself, encrypted and without source.
 
 ---
 
@@ -443,7 +443,7 @@ git clone https://github.com/chrisgriffis/nncq.git; cd nncq
 .\install.cmd -Full                 # full: + CUDA torch and the two models (~14 GB); -Cpu for CPU-only torch
 ```
 
-`install.cmd` is the one entry point: it runs `tools\install.ps1` in Windows PowerShell (Python, `.venv`, packages; options are listed at the top of that script), which then runs `nncq install`. That asks a few short questions, each with one line on what it decides (port, embedding depth, file watching, ...; the mode was settled by then), writes `.env`, fetches the parsers and a pinned, sha256-verified Mermaid build and offers to set up the agents it finds ([`nncq agents`](#agent-setup-nncq-agents)). Right after the parsers are in place it starts building the bundled sample codebase's index in the background (`--no-sample` skips it). At the end it starts nncq in the background (`nncq serve --handoff`) and opens the dashboard, which begins with the guided tour; its last step is **➕ Add a codebase** (also in the codebase picker; or your agent's `index_repo`, or `nncq index <path>`). `--workspace` / `--profile` link a [codebase profile](#codebase-profiles) during install instead, for scripted setups; `-NoStart` (`--no-start`) skips the background server. When an agent first starts nncq over stdio, it asks the background server to leave (`POST /handoff`, loopback only) and takes over the port, the indexes and the dashboard. `nncq start` runs a standalone HTTP server instead, for several clients at once; it does not hand over.
+`install.cmd` is the one entry point: it runs `tools\install.ps1` in Windows PowerShell (Python, `.venv`, packages; options are listed at the top of that script), which writes **`nncq.cmd`** next to it as soon as the environment exists (the nncq command from then on: `.\nncq <command>`; if the environment is ever missing or broken it says to run `install.cmd` again) and then runs `nncq install`. That asks a few short questions, each with one line on what it decides (port, embedding depth, file watching, ...; the mode was settled by then), writes `.env`, fetches the parsers and a pinned, sha256-verified Mermaid build and offers to set up the agents it finds ([`nncq agents`](#agent-setup-nncq-agents)). Right after the parsers are in place it starts building the bundled sample codebase's index in the background (`--no-sample` skips it). At the end it starts nncq in the background (`nncq serve --handoff`) and opens the dashboard, which begins with the guided tour; its last step is **➕ Add a codebase** (also in the codebase picker; or your agent's `index_repo`, or `nncq index <path>`). `--workspace` / `--profile` link a [codebase profile](#codebase-profiles) during install instead, for scripted setups; `-NoStart` (`--no-start`) skips the background server. When an agent first starts nncq over stdio, it asks the background server to leave (`POST /handoff`, loopback only) and takes over the port, the indexes and the dashboard. `nncq start` runs a standalone HTTP server instead, for several clients at once; it does not hand over.
 
 ### Try it on the bundled demo
 
@@ -459,14 +459,14 @@ The first request after a quiet spell takes 10-20 s while the container starts.
 
 Double-click `demo\demo.cmd` (Linux / macOS: `demo/demo.sh`). The first run installs nncq into `.venv` in lite mode (no torch, no GPU, about 150 MB); every run indexes the demo (a second or two), starts the server and opens the dashboard on http://127.0.0.1:16628/. Close the window to stop it.
 
-`demo/` is a self-contained nncq home: its own profile (`demo/profiles/orbitkit`), settings (`demo/.env`: lite, port 16628), index and logs (`demo/cache`). It never touches your profiles or indexes and runs next to a real server on 16627. Any nncq command works on it with `--home demo`, e.g. `.venv\Scripts\nncq --home demo graph trace Crc::check --from main`. On the first run `demo/seed_model.py` talks to the server over MCP exactly like an agent: it generates a set of diagrams and upserts one view and one composition with provenance (`copilot-cli`, `claude-opus-5.5`), so the `mcp-agent` badge has something to show. See [demo/README.md](demo/README.md).
+`demo/` is a self-contained nncq home: its own profile (`demo/profiles/orbitkit`), settings (`demo/.env`: lite, port 16628), index and logs (`demo/cache`). It never touches your profiles or indexes and runs next to a real server on 16627. Any nncq command works on it with `--home demo`, e.g. `.\nncq --home demo graph trace Crc::check --from main`. On the first run `demo/seed_model.py` talks to the server over MCP exactly like an agent: it generates a set of diagrams and upserts one view and one composition with provenance (`copilot-cli`, `claude-opus-5.5`), so the `mcp-agent` badge has something to show. See [demo/README.md](demo/README.md).
 
 ### Index your own code
 
 ```powershell
-.venv\Scripts\nncq profile new myapp C:\src\myapp     # wizard: roots, markers, code folders, ignores, VCS
-.venv\Scripts\nncq index --name myapp                  # T0 parse (+ data xref if the profile has rules); full mode embeds alongside
-.venv\Scripts\nncq index C:\src\other --dirs src,tools # or ad hoc, without a profile
+.\nncq profile new myapp C:\src\myapp     # wizard: roots, markers, code folders, ignores, VCS
+.\nncq index --name myapp                  # T0 parse (+ data xref if the profile has rules); full mode embeds alongside
+.\nncq index C:\src\other --dirs src,tools # or ad hoc, without a profile
 ```
 
 Day to day: the server's watcher re-indexes on save; `nncq update` catches up after a pull or sync (only files whose content changed are re-parsed); `nncq status`, `nncq pause` / `nncq resume` (embedding), `nncq stop` (`--all`: every nncq process of this install; `--dry-run` to see them first).
@@ -794,7 +794,7 @@ ASCII refuses compositions and embedded diagrams (it points to markdown instead)
 
 ```powershell
 .venv\Scripts\python -m pytest -q tst      # chunking, deltas, graph, profiles, UML model / views / staleness (no GPU)
-.venv\Scripts\nncq doctor                  # installation check
+.\nncq doctor                              # installation check
 .venv\Scripts\python tools\bvt.py          # build check in a headless Edge / Chrome: starts the demo, runs the whole tour
                                            # (Back, Restart, double clicks) and plays with every pane; --url tests a running nncq
 .venv\Scripts\python tools\bvt_install.py  # install check: install.cmd for real in throwaway clones of HEAD (lite, upgraded in

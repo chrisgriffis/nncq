@@ -249,6 +249,20 @@ if ($Lite) {
 
 Write-Host "== installing nncq"
 & $Py -m pip install -e $Extras --quiet; if ($LASTEXITCODE) { throw "nncq install failed" }
+# nncq.cmd next to install.cmd: the one command from here on (.\nncq status, from anywhere by its full path). It
+# finds this folder's environment itself; if that is gone or broken it says to run install.cmd again.
+$NncqCmd = @(                    # goto, not an if ( ) block: a folder path with ")" in it would end the block
+  '@echo off',
+  'rem nncq: written by install.cmd. Usage: nncq ^<command^> (nncq --help). Works from any folder.',
+  'if exist "%~dp0.venv\Scripts\nncq.exe" goto run',
+  'echo nncq is not installed in "%~dp0", or the install is broken: run install.cmd there. 1>&2',
+  'exit /b 1',
+  ':run',
+  '"%~dp0.venv\Scripts\nncq.exe" %*',
+  'exit /b %ERRORLEVEL%'
+)
+[IO.File]::WriteAllText((Join-Path $Root "nncq.cmd"), (($NncqCmd -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)
+Write-Host "   nncq.cmd: your nncq command (.\nncq status, .\nncq stop --all, .\nncq --help)"
 if ($EnvOnly) { Done 0 }
 
 $initArgs = @("-m", "nncq", "install")

@@ -59,7 +59,7 @@ writes the main install's profiles or indexes; only `.venv` and the parser / mod
 Use any nncq command on it the same way, e.g. with the demo server running:
 
 ```
-..\.venv\Scripts\nncq --home . graph trace Crc::check --from main
-..\.venv\Scripts\nncq --home . search "where are frames with a bad CRC dropped"
-..\.venv\Scripts\nncq --home . mcp-config        # point an agent at the demo (adds --home to the server args)
+..\nncq --home . graph trace Crc::check --from main
+..\nncq --home . search "where are frames with a bad CRC dropped"
+..\nncq --home . mcp-config        # point an agent at the demo (adds --home to the server args)
 ```
