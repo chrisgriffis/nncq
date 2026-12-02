@@ -32,15 +32,19 @@ jobs:
           New-Item -ItemType Directory -Force pyshim | Out-Null
           Set-Content pyshim\py.cmd -Value "@echo No suitable Python runtime found 1>&2`r`n@exit /b 103" -Encoding ascii
 
-      - name: a py launcher without 3.11-3.13 (used to kill the script, NativeCommandError) -> python on PATH
+      - name: a py launcher without 3.11-3.13 (used to kill the script) -> python on PATH; no GPU -> lite, no torch
         shell: cmd
         run: |
           set "PATH=%CD%\pyshim;%PATH%"
-          call install.cmd -Lite -Yes -EnvOnly > out.txt 2>&1
+          rem no -Lite: the runner has no NVIDIA GPU, so full mode must not be offered or installed (no CUDA torch)
+          call install.cmd -Yes -EnvOnly > out.txt 2>&1
           set rc=%ERRORLEVEL%
           type out.txt
           if not "%rc%"=="0" exit /b 1
           findstr /C:"== base python" out.txt || exit /b 1
+          findstr /C:"no NVIDIA GPU: lite mode" out.txt || exit /b 1
+          findstr /C:"lite mode: skipping torch" out.txt || exit /b 1
+          findstr /C:"installing torch" out.txt && exit /b 1
 
       - name: no usable Python at all -> python.org's signed CPython into the folder (fresh copy of the checkout)
         shell: cmd
