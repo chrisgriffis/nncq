@@ -85,14 +85,20 @@ def spawn(cmd: list[str], log: Path, detach: bool) -> subprocess.Popen:
     out = os.fdopen(append_fd(log), "wb")
     kw: dict = {"stdout": out, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if WINDOWS:
-        flags = subprocess.CREATE_NO_WINDOW
-        if detach:
-            flags |= subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        kw["creationflags"] = flags
+        # never DETACHED_PROCESS: a venv's python.exe is a launcher that starts the real interpreter, a console
+        # program, and with no console to inherit Windows opens it a new, visible, empty one (closing it kills the
+        # server). CREATE_NO_WINDOW gives it a console without a window. A new process group keeps Ctrl+C in the
+        # starting window from reaching it; detach also leaves any job that closes with that window.
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW | (subprocess.CREATE_NEW_PROCESS_GROUP if detach else 0)
     elif detach:
         kw["start_new_session"] = True
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}
     try:
+        if WINDOWS and detach:
+            try:
+                return subprocess.Popen(cmd, env=env, **{**kw, "creationflags": kw["creationflags"] | BREAKAWAY})
+            except OSError:             # an outer job that forbids breakaway
+                pass
         return subprocess.Popen(cmd, env=env, **kw)
     finally:
         out.close()

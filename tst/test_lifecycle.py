@@ -163,3 +163,25 @@ def test_processes_sharing_a_log_lose_no_lines(tmp_path):
     assert all(p.wait(60) == 0 for p in ps)
     lines = log.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 9000 and all(len(x) == 2 + 6 + 60 for x in lines)
+
+
+SHOW = """import ctypes, sys
+k = ctypes.windll.kernel32
+k.GetConsoleWindow.restype = ctypes.c_void_p
+h = k.GetConsoleWindow()
+ctypes.windll.user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+open(sys.argv[1], "w").write("visible" if h and ctypes.windll.user32.IsWindowVisible(h) else "hidden")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="console windows are a Windows thing")
+def test_a_background_process_opens_no_console_window(tmp_path):
+    """install starts the server in the background: no empty console window may appear (closing it would kill it)."""
+    old = subprocess.Popen([sys.executable, "-c", SHOW, str(tmp_path / "old")], creationflags=subprocess.CREATE_NO_WINDOW
+                           | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    old.wait(60)
+    import warnings                                      # shown in the run's summary: the cause, on this machine
+    warnings.warn(f"the old flags (DETACHED_PROCESS, through the venv launcher): {(tmp_path / 'old').read_text()}")
+    p = sysutil.spawn([sys.executable, "-c", SHOW, str(tmp_path / "new")], tmp_path / "log.txt", detach=True)
+    assert p.wait(60) == 0
+    assert (tmp_path / "new").read_text() == "hidden"
