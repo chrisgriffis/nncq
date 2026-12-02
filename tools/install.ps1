@@ -21,8 +21,9 @@
 .PARAMETER Agents      Set up these agents without asking: copilot,claude,vs (MCP server + nncq-user skill).
 .PARAMETER Python      Base interpreter for the venv (3.11-3.13); stops with an error if it is unusable. Default: the
                       first usable of py -3.12 / -3.13 / -3.11, every python on PATH, then a Python this script
-                      downloaded earlier (cache\tools\python). If none is usable it offers to download Python 3.12
-                      (standalone uv into cache\tools\uv; no admin rights, nothing written outside the repo).
+                      downloaded earlier (cache\tools\python). If none is usable it offers to download python.org's
+                      signed CPython 3.13 (its NuGet package, unzipped into cache\tools\python; no admin rights,
+                      nothing written outside the repo, and Smart App Control lets it run).
                       Deleting cache\tools\python then breaks .venv: run install.cmd again.
 .PARAMETER SeedModels  A Hugging Face hub cache dir that already holds the Nemotron models: copy, don't download.
 .PARAMETER Yes         Accept defaults for every prompt (non-interactive).
@@ -74,6 +75,16 @@ function Done([int]$code) {
 }
 trap { Write-Host "!! $_" -ForegroundColor Red; Done 1 }
 
+# Smart App Control (Windows 11, on by default on a clean install): runs only programs that are signed or widely
+# known. Say so up front; the Python this script downloads is python.org's signed build for that reason.
+try {
+  $sac = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction Stop).VerifiedAndReputablePolicyState
+} catch { $sac = $null }
+if ($sac -eq 1) {
+  Write-Host "   Smart App Control is on: Windows runs only signed or well-known programs. This install uses python.org's"
+  Write-Host "   signed Python; if Windows still blocks a file, the install stops and says which."
+}
+
 if ($Lite -and ($Full -or $Cpu)) { throw "-Lite does not go with -Full / -Cpu" }
 if ($Cpu) { $Full = $true }
 if (-not $Lite -and -not $Full) {
@@ -114,12 +125,23 @@ $env:TMP = $Tmp; $env:TEMP = $Tmp
 # kills the script even under 2>$null (py -3.12 with no 3.12 installed did exactly that). Every probe goes through here.
 function Invoke-Probe([string]$Exe, [string[]]$ArgList) {
   $ErrorActionPreference = "Continue"   # function scope only
+  $script:ProbeErr = ""
   try {
-    $out = & $Exe @ArgList 2>$null
+    $out = & $Exe @ArgList 2>&1
+    $script:ProbeErr = (@($out) | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { return $null }
-    return (@($out) | Where-Object { $_ } | Select-Object -Last 1)
-  } catch { return $null }
+    return (@($out) | Where-Object { $_ -and $_ -isnot [System.Management.Automation.ErrorRecord] } | Select-Object -Last 1)
+  } catch { $script:ProbeErr = $_.Exception.Message; return $null }
 }
+
+# Windows refused to run a file: Smart App Control, or an organization's App Control (WDAC) policy
+function Test-Blocked([string]$Text) {
+  return $Text -match 'Application Control policy|blocked by your (system|organization)|0x800711C7|4551|Smart App Control'
+}
+$BlockHelp = "Windows blocked it: Smart App Control (or your organization's app control) runs only programs that " +
+  "are signed or widely known. Turn it off in Windows Security > App & browser control > Smart App Control " +
+  "(Windows may not let you turn it back on without a reset), or install Python 3.11-3.13 from python.org " +
+  "and run install.cmd again."
 
 # "3.12" if $Exe is a real Python 3.11-3.13, else $null (with the reason in $script:PyWhy)
 function Get-OkPyVersion([string]$Exe) {
@@ -128,60 +150,60 @@ function Get-OkPyVersion([string]$Exe) {
   # the Microsoft Store alias (WindowsApps\python.exe) is a stub that only offers to install Python
   if ($Exe -like "*\WindowsApps\*") { $script:PyWhy = "Microsoft Store stub"; return $null }
   $v = Invoke-Probe $Exe @("-c", "import sys;print('%d.%d' % sys.version_info[:2])")
-  if (-not $v -or $v -notmatch '^\d+\.\d+$') { $script:PyWhy = "does not run"; return $null }
+  if (-not $v -or $v -notmatch '^\d+\.\d+$') {
+    $script:PyWhy = if (Test-Blocked $script:ProbeErr) { "blocked by Windows (not signed)" }
+                    elseif ($script:ProbeErr) { "does not run: $(($script:ProbeErr -split "`n")[0])" } else { "does not run" }
+    return $null
+  }
   if ([version]$v -lt [version]"3.11" -or [version]$v -ge [version]"3.14") { $script:PyWhy = "is $v"; return $null }
   return $v
 }
 
 $PyHome = Join-Path $Root "cache\tools\python"
+$PyVer = "3.13.17"
 function Find-RepoPython {
   if (-not (Test-Path $PyHome)) { return $null }
   foreach ($d in Get-ChildItem $PyHome -Directory -Filter "cpython-3.1*" -ErrorAction SilentlyContinue | Sort-Object Name -Descending) {
     $exe = Join-Path $d.FullName "python.exe"
     if (Get-OkPyVersion $exe) { return $exe }
+    Write-Host "   skipping $exe ($script:PyWhy)"
   }
   return $null
 }
 
-# Python 3.12 into cache\tools\python via a pinned standalone uv in cache\tools\uv: no admin, no registry, no PATH,
-# nothing under %USERPROFILE%.
+# python.org's own CPython build, from its NuGet package (pinned, SHA-256 checked) into cache\tools\python: signed by
+# the Python Software Foundation, so Smart App Control lets it run (uv's python-build-standalone builds are unsigned
+# and it blocks them); a zip, so no admin, no registry, no PATH, nothing under %USERPROFILE%.
 function Install-RepoPython {
-  $UvVer = "0.13.11"
   $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
   if ($arch -eq "ARM64") {
-    $triple = "aarch64-pc-windows-msvc"; $sha = "5713e09f307eca35e4dbf01decf0890938286837746995b43c818f2ad9930ab0"
+    $pkg = "pythonarm64"; $sha = "aaa8c60c0adffde214ebd13e19bd79289aedb6452b4883eb08a59592c008456b"; $tag = "aarch64"
   } else {
-    $triple = "x86_64-pc-windows-msvc";  $sha = "a3d41202a941be98284f1bd00dd469e9a2450e2207885b1db85b8680ba843b8b"
+    $pkg = "python";      $sha = "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5"; $tag = "x86_64"
   }
-  $UvDir = Join-Path $Root "cache\tools\uv"
-  $Uv = Join-Path $UvDir "uv.exe"
-  if (-not (Test-Path $Uv)) {
-    New-Item -ItemType Directory -Force $UvDir | Out-Null
-    $zip = Join-Path $Tmp "uv-$triple.zip"
-    $url = "https://github.com/astral-sh/uv/releases/download/$UvVer/uv-$triple.zip"
-    Write-Host "== downloading uv $UvVer : $url"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $pp = $ProgressPreference; $ProgressPreference = "SilentlyContinue"   # 5.1's progress bar makes the download crawl
-    try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing } finally { $ProgressPreference = $pp }
-    $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-    if ($got -ne $sha) { Remove-Item $zip -Force; throw "uv download checksum mismatch (got $got, want $sha)" }
-    Expand-Archive -Path $zip -DestinationPath $UvDir -Force
-    Remove-Item $zip -Force
-    if (-not (Test-Path $Uv)) { throw "uv.exe missing after extracting $url" }
+  $dest = Join-Path $PyHome "cpython-$PyVer-windows-$tag-python.org"
+  $url = "https://api.nuget.org/v3-flatcontainer/$pkg/$PyVer/$pkg.$PyVer.nupkg"
+  $zip = Join-Path $Tmp "$pkg.$PyVer.zip"
+  Write-Host "== downloading Python $PyVer (python.org, signed) : $url"
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $pp = $ProgressPreference; $ProgressPreference = "SilentlyContinue"   # 5.1's progress bar makes the download crawl
+  try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing } finally { $ProgressPreference = $pp }
+  $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+  if ($got -ne $sha) { Remove-Item $zip -Force; throw "Python download checksum mismatch (got $got, want $sha)" }
+  $x = Join-Path $Tmp "$pkg.$PyVer"
+  if (Test-Path $x) { Remove-Item $x -Recurse -Force }
+  Expand-Archive -Path $zip -DestinationPath $x -Force
+  Remove-Item $zip -Force
+  if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+  New-Item -ItemType Directory -Force $PyHome | Out-Null
+  Move-Item (Join-Path $x "tools") $dest
+  Remove-Item $x -Recurse -Force
+  Write-Host "   installed into $dest"
+  $exe = Join-Path $dest "python.exe"
+  if (-not (Get-OkPyVersion $exe)) {
+    if ($script:PyWhy -like "blocked*") { throw "$exe was $script:PyWhy. $BlockHelp" }
+    throw "Python $PyVer in $dest $script:PyWhy"
   }
-  $env:UV_CACHE_DIR = Join-Path $UvDir "cache"
-  $env:UV_PYTHON_INSTALL_DIR = $PyHome
-  $env:UV_PYTHON_BIN_DIR = Join-Path $PyHome "bin"   # belt and braces: --no-bin already keeps it off ~\.local\bin
-  Write-Host "== installing Python 3.12 into $PyHome"
-  # uv reports progress on stderr: same 5.1 trap as Invoke-Probe, and stdout must not leak into the return value
-  $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-  try {
-    & $Uv python install 3.12 --install-dir $PyHome --no-bin --no-registry 2>&1 | ForEach-Object { "   $_" } | Out-Host
-    $rc = $LASTEXITCODE
-  } finally { $ErrorActionPreference = $eap }
-  if ($rc) { throw "uv python install 3.12 failed (exit $rc)" }
-  $exe = Find-RepoPython
-  if (-not $exe) { throw "Python 3.12 not found under $PyHome after install" }
   return $exe
 }
 
@@ -205,13 +227,14 @@ if ($Python) {
     $ver = Get-OkPyVersion $c
     if ($ver) { $Python = $c; break }
     Write-Host "   skipping $c ($script:PyWhy)"
+    if ($script:PyWhy -like "blocked*") { $Blocked = $true }
   }
   if (-not $Python) { $Python = Find-RepoPython }
   if (-not $Python) {
     Write-Host "No Python 3.11-3.13 found (py launcher, PATH, $PyHome)."
     $ok = $Yes
     if (-not $ok) {
-      $a = Read-Host "Download Python 3.12 into this repo (cache\tools\python, ~60 MB, no admin)? [Y/n]"
+      $a = Read-Host "Download Python $PyVer from python.org into this folder (cache\tools\python, ~15 MB, no admin)? [Y/n]"
       $ok = (-not $a) -or ($a -match '^[yY]')
     }
     if (-not $ok) { throw "Python 3.11-3.13 required. Install one, pass -Python <path>, or re-run and accept the download." }
@@ -222,6 +245,19 @@ if ($Python) {
 }
 Write-Host "== base python $ver : $Python"
 
+# python -m pip / venv, its output shown; a file Windows refused to run gets the Smart App Control explanation
+function Invoke-Py([string]$Exe, [string[]]$ArgList, [string]$What) {
+  $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try {
+    $o = @(& $Exe @ArgList 2>&1 | ForEach-Object { $t = "$_"; if ($t) { Write-Host "   $t" }; $t })
+    $rc = $LASTEXITCODE
+  } catch { $o = @($_.Exception.Message); $rc = 1 } finally { $ErrorActionPreference = $eap }
+  if ($rc) {
+    if (Test-Blocked ($o -join "`n")) { throw "$What`: $BlockHelp" }
+    throw "$What failed (exit $rc)"
+  }
+}
+
 $Py = Join-Path $Root ".venv\Scripts\python.exe"
 if (Test-Path $Py) {
   # a running nncq from this .venv (the background server from the last install, `nncq start`) holds its files open:
@@ -229,12 +265,17 @@ if (Test-Path $Py) {
   $stopped = Invoke-Probe $Py @("-m", "nncq", "stop")
   if ($stopped) { Write-Host "== $stopped" }
 }
+if ((Test-Path $Py) -and -not (Get-OkPyVersion $Py)) {
+  # its base Python is gone (cache\tools\python deleted) or blocked (an unsigned one, Smart App Control): rebuild it
+  Write-Host "== .venv does not run ($script:PyWhy): creating it again"
+  Remove-Item (Join-Path $Root ".venv") -Recurse -Force
+}
 if (-not (Test-Path $Py)) {
   Write-Host "== creating .venv"
-  & $Python -m venv (Join-Path $Root ".venv"); if ($LASTEXITCODE) { throw "venv creation failed" }
+  Invoke-Py $Python @("-m", "venv", (Join-Path $Root ".venv")) "creating .venv"
 }
 
-& $Py -m pip install --upgrade pip --quiet
+Invoke-Py $Py @("-m", "pip", "install", "--upgrade", "pip", "--quiet") "updating pip"
 if ($Lite) {
   Write-Host "== lite mode: skipping torch and models"
   $Extras = ".[dev]"
@@ -243,22 +284,23 @@ if ($Lite) {
   $TorchIndex = if ($Cpu) { "https://download.pytorch.org/whl/cpu" } else { "https://download.pytorch.org/whl/cu128" }
   # the local version (+cpu / +cu128) is pinned so re-running with or without -Cpu swaps the build
   $Torch = "torch==2.11.0+$(if ($Cpu) {'cpu'} else {'cu128'})"
-  & $Py -m pip install $Torch --index-url $TorchIndex --quiet; if ($LASTEXITCODE) { throw "torch install failed" }
+  Invoke-Py $Py @("-m", "pip", "install", $Torch, "--index-url", $TorchIndex, "--quiet") "installing torch"
   $Extras = ".[gpu,dev]"
 }
 
 Write-Host "== installing nncq"
-& $Py -m pip install -e $Extras --quiet; if ($LASTEXITCODE) { throw "nncq install failed" }
+Invoke-Py $Py @("-m", "pip", "install", "-e", $Extras, "--quiet") "installing nncq"
 # nncq.cmd next to install.cmd: the one command from here on (.\nncq status, from anywhere by its full path). It
-# finds this folder's environment itself; if that is gone or broken it says to run install.cmd again.
+# finds this folder's environment itself; if that is gone or broken it says to run install.cmd again. It runs the
+# venv's python.exe -m nncq, not pip's nncq.exe launcher: that one is unsigned and Smart App Control blocks it.
 $NncqCmd = @(                    # goto, not an if ( ) block: a folder path with ")" in it would end the block
   '@echo off',
   'rem nncq: written by install.cmd. Usage: nncq ^<command^> (nncq --help). Works from any folder.',
-  'if exist "%~dp0.venv\Scripts\nncq.exe" goto run',
+  'if exist "%~dp0.venv\Scripts\python.exe" goto run',
   'echo nncq is not installed in "%~dp0", or the install is broken: run install.cmd there. 1>&2',
   'exit /b 1',
   ':run',
-  '"%~dp0.venv\Scripts\nncq.exe" %*',
+  '"%~dp0.venv\Scripts\python.exe" -m nncq %*',
   'exit /b %ERRORLEVEL%'
 )
 [IO.File]::WriteAllText((Join-Path $Root "nncq.cmd"), (($NncqCmd -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)

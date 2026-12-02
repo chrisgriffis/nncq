@@ -174,7 +174,8 @@ async def main():
     exe, repo, q, port = sys.argv[1:5]
     out = {}
     # the agent's environment, as Copilot CLI / Claude Code pass theirs (the SDK's default is a minimal one)
-    async with stdio_client(StdioServerParameters(command=exe, args=["serve", "--stdio"], env=dict(os.environ))) as (r, w):
+    async with stdio_client(StdioServerParameters(command=exe, args=["-m", "nncq", "serve", "--stdio"],
+                                                  env=dict(os.environ))) as (r, w):
         async with ClientSession(r, w) as s:
             t0 = time.time(); await s.initialize(); out["init_s"] = round(time.time() - t0, 2)
             out["tools"] = sorted(t.name for t in (await s.list_tools()).tools)
@@ -186,7 +187,7 @@ async def main():
 asyncio.run(main())
 """
     t0 = time.time()
-    rc, out = ins.run([str(ins.py), "-c", code, str(ins.nncq), REPO, QUESTION, str(ins.port)], timeout=900)
+    rc, out = ins.run([str(ins.py), "-c", code, str(ins.py), REPO, QUESTION, str(ins.port)], timeout=900)
     m = re.search(r"^@@(.*)$", out, re.M)
     if not check(scn, "MCP over stdio: handshake, tools, ask", rc == 0 and m is not None, out[-800:], t0):
         return
@@ -277,11 +278,12 @@ def doctor(ins: Install, mode: str) -> None:
 
 
 def agents(ins: Install) -> None:
-    h, exe = ins.home, str(ins.nncq)
+    h, exe = ins.home, str(ins.py)              # the venv's signed python.exe -m nncq, not the unsigned nncq.exe
     try:
         cp = json.loads((h / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"]["nncq"]
         vs = json.loads((h / ".mcp.json").read_text(encoding="utf-8"))["servers"]["nncq"]
-        ok = cp["command"] == exe and vs["command"] == exe and "--stdio" in cp["args"] and \
+        ok = cp["command"] == exe and vs["command"] == exe and cp["args"][:2] == ["-m", "nncq"] and \
+            "--stdio" in cp["args"] and \
             all((h / d / "skills" / s / "SKILL.md").is_file() for d in (".copilot", ".claude")
                 for s in ("nncq-user", "nncq-uml-modeler"))
         detail = json.dumps(cp)
