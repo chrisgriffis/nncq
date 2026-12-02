@@ -124,6 +124,10 @@ def _write_env(yes: bool, lite: bool = False, full: bool = False) -> bool:
         print(f"== keeping {config.ENV_FILE}")
         return False
     fixed = "lite" if lite else "full" if full else ""          # install.cmd decided it (-Lite / -Full, or asked)
+    if not fixed and cur.get("NNCQ_MODE") != "full":
+        from nncq import sysutil
+        if sysutil.gpu_info() is None:                          # no NVIDIA GPU: full mode isn't offered
+            fixed = "lite"
     mode = fixed or cur.get("NNCQ_MODE", cur.get("NNCQ_PROFILE", "full"))
     talk = _interactive(yes)
     if talk:

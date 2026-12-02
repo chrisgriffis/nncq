@@ -136,3 +136,12 @@ def test_a_bare_url_opens_on_the_sample_view_until_there_is_a_codebase_of_ones_o
     assert dashboard.start_view(config.settings()) == ""
     monkeypatch.setenv("NNCQ_START", "#v=sym")
     assert dashboard.start_view(config.settings()) == "#v=sym"
+
+
+def test_without_an_nvidia_gpu_full_mode_is_not_offered(home, monkeypatch, capsys):
+    monkeypatch.setattr("nncq.sysutil.gpu_info", lambda: None)
+    monkeypatch.setattr(init, "_port_default", lambda cur: cur)
+    _answers(monkeypatch, "", "", "", "")                    # port, watch, uml, data: no mode question first
+    assert init._write_env(False)
+    assert config.read_env_file()["NNCQ_MODE"] == "lite"
+    assert "Search mode" not in capsys.readouterr().out

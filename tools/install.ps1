@@ -15,8 +15,9 @@
 .PARAMETER Lite        Lite mode: no torch, no models, no GPU (~150 MB instead of ~14 GB). Keyword search, the
                       symbol graph and the data cross-reference only. Run again with -Full later to upgrade in place.
 .PARAMETER Full        Full mode: CUDA torch and the two models (~14 GB, NVIDIA GPU): adds meaning search.
-                      Neither -Lite nor -Full: asked (default: the current mode, else full with an NVIDIA GPU, else
-                      lite); with -Yes the default is taken.
+                      Neither -Lite nor -Full: with an NVIDIA GPU, asked (default: the current mode, else full; -Yes
+                      takes it); without one, lite, not asked (full stays full, on CPU torch). -Full without a GPU
+                      means -Cpu: the CUDA build of torch is never downloaded to a machine that can't use it.
 .PARAMETER Cpu         Full mode on CPU-only torch (no NVIDIA GPU; indexing will be very slow).
 .PARAMETER Agents      Set up these agents without asking: copilot,claude,vs (MCP server + nncq-user skill).
 .PARAMETER Python      Base interpreter for the venv (3.11-3.13); stops with an error if it is unusable. Default: the
@@ -87,26 +88,42 @@ if ($sac -eq 1) {
 
 if ($Lite -and ($Full -or $Cpu)) { throw "-Lite does not go with -Full / -Cpu" }
 if ($Cpu) { $Full = $true }
+$gpu = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+if ($Full -and -not $Cpu -and -not $gpu) {
+  # the CUDA build of torch (~3 GB) is useless without an NVIDIA GPU
+  Write-Host "   no NVIDIA GPU: full mode on CPU-only torch (indexing will be very slow)"
+  $Cpu = $true
+}
 if (-not $Lite -and -not $Full) {
-  # a double-click can't pass -Lite / -Full: ask, defaulting to the current mode, else to what this machine can run
+  # a double-click can't pass -Lite / -Full: ask, defaulting to the current mode, else to full. Only with an NVIDIA
+  # GPU: without one full mode isn't offered (no CUDA torch, no models); -Full -Cpu still forces it.
   $envFile = Join-Path $Root ".env"
   $cur = if (Test-Path $envFile) {
     (Get-Content $envFile | Where-Object { $_ -match '^\s*NNCQ_MODE\s*=\s*(lite|full)\b' } | Select-Object -Last 1) -replace '^\s*NNCQ_MODE\s*=\s*(\w+).*$', '$1'
   } else { "" }
-  $gpu = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
-  $dv = if ($cur) { $cur } elseif ($gpu) { "full" } else { "lite" }
-  $mode = $dv
-  if (-not $Yes -and -not [Console]::IsInputRedirected) {
-    Write-Host ""
-    Write-Host "  Search mode: how nncq finds code for a question$(if ($cur) { " (now: $cur)" })"
-    Write-Host "    1) lite  keywords + symbol graph; any machine, ~150 MB$(if ($dv -eq 'lite') { '   <- default' })"
-    Write-Host "    2) full  adds meaning search (embeddings, reranker); NVIDIA GPU, ~14 GB$(if ($dv -eq 'full') { '   <- default' })$(if (-not $gpu) { ' (no NVIDIA GPU found)' })"
-    while ($true) {
-      $a = (Read-Host "    [$dv]").Trim().ToLower()
-      if (-not $a) { break }
-      if ($a -in "1", "lite") { $mode = "lite"; break }
-      if ($a -in "2", "full") { $mode = "full"; break }
-      Write-Host "    1 or 2 (lite or full)"
+  if (-not $gpu) {
+    if ($cur -eq "full") {
+      $mode = "full"; $Cpu = $true      # chosen earlier with -Full -Cpu: keep it, and keep CPU torch
+      Write-Host "   no NVIDIA GPU: keeping full mode on CPU-only torch (.\install.cmd -Lite switches to lite)"
+    } else {
+      $mode = "lite"
+      Write-Host "   no NVIDIA GPU: lite mode (keyword + symbol graph search; no torch, no models)"
+    }
+  } else {
+    $dv = if ($cur) { $cur } else { "full" }
+    $mode = $dv
+    if (-not $Yes -and -not [Console]::IsInputRedirected) {
+      Write-Host ""
+      Write-Host "  Search mode: how nncq finds code for a question$(if ($cur) { " (now: $cur)" })"
+      Write-Host "    1) lite  keywords + symbol graph; ~150 MB$(if ($dv -eq 'lite') { '   <- default' })"
+      Write-Host "    2) full  adds meaning search (embeddings, reranker) on your NVIDIA GPU; ~14 GB$(if ($dv -eq 'full') { '   <- default' })"
+      while ($true) {
+        $a = (Read-Host "    [$dv]").Trim().ToLower()
+        if (-not $a) { break }
+        if ($a -in "1", "lite") { $mode = "lite"; break }
+        if ($a -in "2", "full") { $mode = "full"; break }
+        Write-Host "    1 or 2 (lite or full)"
+      }
     }
   }
   if ($mode -eq "lite") { $Lite = $true } else { $Full = $true }

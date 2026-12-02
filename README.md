@@ -66,7 +66,7 @@ Not very. On Windows, clone it and double-click **`install.cmd`** in the folder,
 
 ```powershell
 git clone https://github.com/chrisgriffis/nncq.git; cd nncq
-.\install.cmd         # asks lite (~150 MB, any machine) or full (~14 GB, NVIDIA GPU); -Lite / -Full to skip the question
+.\install.cmd         # NVIDIA GPU: asks lite (~150 MB) or full (~14 GB); no GPU: lite, nothing to ask
 ```
 
 When it's done, **`nncq.cmd`** sits next to `install.cmd`: that's the nncq command (`.\nncq status`, `.\nncq --help`; from another folder, by its full path). `install` asks a few short questions, registers nncq with the agents it finds (Copilot CLI, Claude Code, Visual Studio), skills included, then starts nncq in the background and opens the dashboard: a short guided tour that ends at **Add a codebase**. A lite index takes minutes. When your agent starts nncq itself, its copy takes over from the background one; there is no service to install, and the network is never used again.
@@ -438,9 +438,9 @@ Windows first: everything below is tested there; the demo also runs on Linux and
 
 ```powershell
 git clone https://github.com/chrisgriffis/nncq.git; cd nncq
-.\install.cmd                       # or double-click it: asks lite or full, then the rest
+.\install.cmd                       # or double-click it: lite or full (asked only with an NVIDIA GPU), then the rest
 .\install.cmd -Lite                 # lite: venv, no torch, no models, no GPU
-.\install.cmd -Full                 # full: + CUDA torch and the two models (~14 GB); -Cpu for CPU-only torch
+.\install.cmd -Full                 # full: + CUDA torch and the two models (~14 GB); without a GPU it means -Cpu
 ```
 
 `install.cmd` is the one entry point: it runs `tools\install.ps1` in Windows PowerShell (Python, `.venv`, packages; options are listed at the top of that script), which writes **`nncq.cmd`** next to it as soon as the environment exists (the nncq command from then on: `.\nncq <command>`; if the environment is ever missing or broken it says to run `install.cmd` again) and then runs `nncq install`. That asks a few short questions, each with one line on what it decides (port, embedding depth, file watching, ...; the mode was settled by then), writes `.env`, fetches the parsers and a pinned, sha256-verified Mermaid build and offers to set up the agents it finds ([`nncq agents`](#agent-setup-nncq-agents)). Right after the parsers are in place it starts building the bundled sample codebase's index in the background (`--no-sample` skips it). At the end it starts nncq in the background (`nncq serve --handoff`) and opens the dashboard, which begins with the guided tour; its last step is **➕ Add a codebase** (also in the codebase picker; or your agent's `index_repo`, or `nncq index <path>`). `--workspace` / `--profile` link a [codebase profile](#codebase-profiles) during install instead, for scripted setups; `-NoStart` (`--no-start`) skips the background server. When an agent first starts nncq over stdio, it asks the background server to leave (`POST /handoff`, loopback only) and takes over the port, the indexes and the dashboard. `nncq start` runs a standalone HTTP server instead, for several clients at once; it does not hand over.
