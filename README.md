@@ -552,7 +552,7 @@ What an export reveals:
 |---|---|---|
 | `NNCQ_HOST` / `NNCQ_PORT` / `NNCQ_TOKEN` | `127.0.0.1` / `16627` / | bind address and port; token required for non-loopback |
 | `NNCQ_PUBLIC` | `false` | read-only public demo: no token needed off loopback; indexing, model writes, pause / resume and file actions are off |
-| `NNCQ_START` | | dashboard hash a bare URL opens on (the demo sets its tour start) |
+| `NNCQ_START` | | dashboard hash a bare URL opens on; default: the sample's explorer view while the sample is the only codebase |
 | `NNCQ_TOUR` | `first` | when the dashboard's guided tour opens by itself: `first` (a browser's first visit), `refresh` (also on every hard refresh, Ctrl+F5; the demo), `off`. Tour in the title bar and the quick reference start it any time |
 | `NNCQ_MODE` | `full` | `lite`: keyword + graph + model only, no torch, models or GPU |
 | `NNCQ_UML` | `true` | build the UML / SysML model at index time (else on demand: `nncq uml init`) |

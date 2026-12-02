@@ -123,3 +123,16 @@ def test_background_server_hands_the_port_to_an_agents_stdio_copy(tmp_path):
     finally:
         if bg.poll() is None:
             bg.kill()
+
+
+def test_a_bare_url_opens_on_the_sample_view_until_there_is_a_codebase_of_ones_own(home, monkeypatch):
+    from nncq import dashboard, repos
+    monkeypatch.setattr(repos, "sample_name", lambda: repos.SAMPLE)
+    monkeypatch.setattr(repos, "load", lambda: {})                       # a new install: the sample only
+    assert dashboard.start_view(config.settings()) == dashboard.START
+    monkeypatch.setattr(repos, "load", lambda: {repos.SAMPLE: None})     # the demo home: the sample is its profile
+    assert dashboard.start_view(config.settings()) == dashboard.START
+    monkeypatch.setattr(repos, "load", lambda: {"my-service": None})     # one of the user's: where they left off
+    assert dashboard.start_view(config.settings()) == ""
+    monkeypatch.setenv("NNCQ_START", "#v=sym")
+    assert dashboard.start_view(config.settings()) == "#v=sym"
