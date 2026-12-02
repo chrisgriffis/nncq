@@ -81,7 +81,6 @@ def test_a_second_agents_copy_relays_to_the_owner_and_takes_over_when_it_is_kill
                     log = home / "cache" / "logs" / "server.log"
                     assert await asyncio.to_thread(_until, lambda: "relay: tool calls go to the owner" in
                                                    log.read_text(encoding="utf-8"), 30), log.read_text(encoding="utf-8")
-                    print("server.log with the relay:\n" + log.read_text(encoding="utf-8"))
                     r1 = await s.call_tool("index_status", {})
                     assert not r1.isError
                     st = await asyncio.to_thread(_get, port, "/api/status")
@@ -92,8 +91,8 @@ def test_a_second_agents_copy_relays_to_the_owner_and_takes_over_when_it_is_kill
                     h2 = await asyncio.to_thread(_until, lambda: (x := _get(port, "/health")).get("owner") and x, 30)
                     assert h2 and h2["pid"] != h["pid"] and h2["mode"] == "stdio"
                     txt = log.read_text(encoding="utf-8")
-                    assert "taking the port over" in txt, f"owner {h} -> {h2}; server.log:\n{txt}\nlogs: " \
-                        f"{sorted(x.name for x in log.parent.iterdir())}"
+                    took = txt.find(f"relay: the owner is gone; taking the port over (pid {h2['pid']})")
+                    assert 0 < txt.find("relay: tool calls go to the owner") < took, f"{h} -> {h2}; server.log:\n{txt}"
         asyncio.run(agent())
     finally:
         if owner.poll() is None:

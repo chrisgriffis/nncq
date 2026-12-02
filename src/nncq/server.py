@@ -1122,6 +1122,8 @@ def _lazy_dashboard(sock: socket.socket) -> None:
 
 def _become_owner(sock: socket.socket | None) -> None:
     s = config.settings()
+    if _info.get("relay"):
+        _log(f"relay: the owner is gone; taking the port over (pid {os.getpid()})")
     _owner.set()
     _info["relay"] = False
     if _info["mode"] == "stdio":
@@ -1244,7 +1246,7 @@ def _relay(mcp: FastMCP) -> None:
             try:
                 return T.ServerResult(await _forward(req.params.name, req.params.arguments or {}))
             except _OwnerGone as e:
-                _log(f"relay: the owner is gone ({str(e)[:120]}); taking the port over")
+                _log(f"relay: a call to the owner failed ({str(e)[:120]}): the owner is gone")
                 if await anyio.to_thread.run_sync(_try_own):
                     break
                 await anyio.sleep(1)            # another relay won it: relay to that one
