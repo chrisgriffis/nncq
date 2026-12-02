@@ -1,0 +1,145 @@
+"""Process lifecycle: relays (one owner loads the models, other agents' copies forward to it and the first of them
+takes over when it dies), `nncq stop --all` (this install's processes only) and children that die with a killed
+parent."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pytest
+
+from nncq import sysutil
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _get(port: int, path: str) -> dict:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
+            return json.loads(r.read())
+    except Exception:
+        return {}
+
+
+def _until(f, timeout: float = 60):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = f()
+        if v:
+            return v
+        time.sleep(0.3)
+    return None
+
+
+def _hard_kill(pid: int) -> None:
+    if sys.platform == "win32":
+        subprocess.call(["taskkill", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        os.kill(pid, signal.SIGKILL)
+
+
+@pytest.fixture
+def env(tmp_path):
+    port = _free_port()
+    (tmp_path / ".env").write_text(f"NNCQ_PORT={port}\nNNCQ_MODE=lite\nNNCQ_WATCH=false\n", encoding="utf-8")
+    e = {k: v for k, v in os.environ.items() if not k.startswith("NNCQ_")}
+    e["NNCQ_RUN_DIR"] = str(tmp_path / "run")           # never the real install's registry
+    return tmp_path, port, e
+
+
+def _serve(home, e, *args, stdin=subprocess.DEVNULL):
+    return subprocess.Popen([sys.executable, "-m", "nncq", "--home", str(home), "serve", *args], env=e, stdin=stdin,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def test_a_second_agents_copy_relays_to_the_owner_and_takes_over_when_it_is_killed(env):
+    home, port, e = env
+    owner = _serve(home, e, "--stdio", stdin=subprocess.PIPE)       # an agent's copy: stdin stays open
+    try:
+        h = _until(lambda: (x := _get(port, "/health")).get("owner") and x)
+        assert h and h["mode"] == "stdio"
+
+        async def agent():
+            from mcp import ClientSession, StdioServerParameters
+            from mcp.client.stdio import stdio_client
+            p = StdioServerParameters(command=sys.executable, args=["-m", "nncq", "--home", str(home), "serve", "--stdio"],
+                                      env=e)
+            async with stdio_client(p) as (r, w):
+                async with ClientSession(r, w) as s:
+                    await s.initialize()
+                    log = home / "cache" / "logs" / "server.log"
+                    assert await asyncio.to_thread(_until, lambda: "relay: tool calls go to the owner" in
+                                                   log.read_text(encoding="utf-8"), 30)
+                    r1 = await s.call_tool("index_status", {})
+                    assert not r1.isError
+                    st = await asyncio.to_thread(_get, port, "/api/status")
+                    assert st["server"]["pid"] == h["pid"] and st["tools"]["index_status"]["n"] == 1   # the owner ran it
+                    _hard_kill(h["pid"])
+                    r2 = await s.call_tool("index_status", {})                 # the relay takes the port over
+                    assert not r2.isError, r2.content
+                    h2 = await asyncio.to_thread(_until, lambda: (x := _get(port, "/health")).get("owner") and x, 30)
+                    assert h2 and h2["pid"] != h["pid"] and h2["mode"] == "stdio"
+                    assert "taking the port over" in log.read_text(encoding="utf-8")
+        asyncio.run(agent())
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+
+
+def test_stop_all_stops_this_installs_processes_and_nothing_else(env):
+    home, port, e = env
+    bg = _serve(home, e, "--handoff")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    try:
+        assert _until(lambda: _get(port, "/health").get("owner"))
+        run = home / "run"
+        (run / f"{other.pid}.json").write_text(json.dumps({"pid": other.pid, "start": "an earlier process",
+                                                          "role": "http"}), encoding="utf-8")  # a reused pid
+        cli = [sys.executable, "-m", "nncq", "--home", str(home), "stop", "--all"]
+        dry = subprocess.run([*cli, "--dry-run"], env=e, capture_output=True, text=True, timeout=60)
+        assert "would stop" in dry.stdout and "background" in dry.stdout and dry.stdout.count("would stop") == 1, dry.stdout
+        assert _get(port, "/health").get("owner")                                     # a dry run stops nothing
+        out = subprocess.run(cli, env=e, capture_output=True, text=True, timeout=60)
+        assert "stopped 1 process" in out.stdout, out.stdout + out.stderr
+        assert bg.wait(15) is not None and not _get(port, "/health")
+        assert other.poll() is None                                                   # not ours: left alone
+        assert not list(run.glob("*.json"))
+    finally:
+        for p in (bg, other):
+            if p.poll() is None:
+                p.kill()
+
+
+# real pids printed by the processes themselves: on Windows a venv's python.exe is a launcher over the interpreter
+CHILD = ("import os, sys, time; from nncq import sysutil; sysutil.exit_with_parent(int(sys.argv[1])); "
+         "print(os.getpid(), flush=True); time.sleep(120)")
+PARENT = f"""import os, subprocess, sys, time
+from nncq import sysutil
+sysutil.own_children()
+print(os.getpid(), flush=True)
+c = subprocess.Popen([sys.executable, "-c", {CHILD!r}, str(os.getpid())])
+time.sleep(120)
+"""
+
+
+def test_children_die_with_a_hard_killed_parent():
+    parent = subprocess.Popen([sys.executable, "-c", PARENT], stdout=subprocess.PIPE, text=True)
+    try:
+        pid, child = int(parent.stdout.readline()), int(parent.stdout.readline())
+        assert sysutil.pid_alive(child)
+        _hard_kill(pid)
+        assert _until(lambda: not sysutil.pid_alive(child), 10), "the child outlived its killed parent"
+    finally:
+        if parent.poll() is None:
+            parent.kill()

@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -18,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from nncq import config, repos, vcs
+from nncq import config, repos, sysutil, vcs
 from nncq.uml import vendor
 
 
@@ -157,15 +156,15 @@ def _local(op: str, a: dict) -> dict:
         return {"error": r.read_only}
     if op == "reveal":
         if sys.platform == "win32":
-            subprocess.Popen(["explorer", f"/select,{p}"])
+            sysutil.launch(["explorer", f"/select,{p}"])
         else:
-            subprocess.Popen(["xdg-open" if sys.platform != "darwin" else "open", str(p.parent)])
+            sysutil.launch(["xdg-open" if sys.platform != "darwin" else "open", str(p.parent)])
         return {"ok": True, "revealed": str(p)}
     if op == "open":
-        if sys.platform == "win32":
-            os.startfile(str(p))                     # noqa: S606 - explicit user click, file inside the workspace
+        if sys.platform == "win32":                 # explicit user click, file inside the workspace: its default app
+            sysutil.launch(["explorer", str(p)])         # the shell opens it (no cmd.exe quoting of the path)
         else:
-            subprocess.Popen(["xdg-open" if sys.platform != "darwin" else "open", str(p)])
+            sysutil.launch(["xdg-open" if sys.platform != "darwin" else "open", str(p)])
         return {"ok": True, "opened": str(p)}
     if op == "read":
         data = p.read_bytes()
@@ -246,7 +245,7 @@ def _export_md(r, key: str, open_with: str = "") -> dict:
         if exe is None:
             return {**res, "ok": False, "error": f"VS Code not found (no `code` on PATH, no per-user install); the "
                                                  f"file is at {dest}"}
-        subprocess.Popen([exe, str(dest)], shell=exe.lower().endswith(".cmd"))    # noqa: S603 - explicit user click
+        sysutil.launch([exe, str(dest)], shell=exe.lower().endswith(".cmd"))      # explicit user click
     return res
 
 

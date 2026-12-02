@@ -413,7 +413,12 @@ An agent does not need ten code blocks; it needs to know **which few places matt
 
 #### The MCP client owns the lifetime
 
-Over stdio, nncq runs **inside** the agent's MCP process and exits with it, stopping its GPU worker. Nothing is left running after you close the agent, and there is no service to install. The first copy binds the port and owns indexing; other copies only answer queries and take over if the owner goes away. `nncq start` / `nncq serve` is the opt-in standalone mode.
+Over stdio, nncq runs **inside** the agent's MCP process and exits with it, stopping its GPU worker. Nothing is left running after you close the agent, and there is no service to install. `nncq start` / `nncq serve` is the opt-in standalone mode.
+
+- **One owner, the rest relay.** The first copy binds the port and owns the indexes, the watcher, the worker and the models. Each further agent session's copy (a second Copilot window, Claude Code next to it) is a **relay**: it forwards every tool call to the owner's `/mcp` on the same port, so the models are in memory once, not once per session. The relay's answers are the owner's, and its calls show on the dashboard.
+- **The first relay takes over.** When the owner's agent exits, or the owner is killed, the first relay to find the port free (it checks every 2 s, and at once when a forwarded call fails) becomes the owner; the other relays forward to it. A copy facing another install's nncq on the port, or a program that isn't nncq, answers queries itself.
+- **No orphans.** The server's child processes (embedding workers, parsers, `rg`) end with it, even after a hard kill: on Windows they are in a job object that closes with the server; elsewhere each nncq child watches its parent. Editors and folders the dashboard opens for you are started outside it and stay open.
+- **`nncq stop --all`** stops every running nncq process of this install: owner, relays, background server, workers, the sample's preparation, in any home. Processes of another install, or a process that reused a pid, are left alone: each nncq process registers its pid and start time under `cache/run/`. `--dry-run` lists what it would stop. Plain `nncq stop` still stops only the server and its workers, and leaves an agent's stdio copy alone unless `--force`.
 
 ### Local only and air-gapped
 
@@ -463,7 +468,7 @@ Double-click `demo\demo.cmd` (Linux / macOS: `demo/demo.sh`). The first run inst
 .venv\Scripts\nncq index C:\src\other --dirs src,tools # or ad hoc, without a profile
 ```
 
-Day to day: the server's watcher re-indexes on save; `nncq update` catches up after a pull or sync (only files whose content changed are re-parsed); `nncq status`, `nncq pause` / `nncq resume` (embedding), `nncq stop`.
+Day to day: the server's watcher re-indexes on save; `nncq update` catches up after a pull or sync (only files whose content changed are re-parsed); `nncq status`, `nncq pause` / `nncq resume` (embedding), `nncq stop` (`--all`: every nncq process of this install; `--dry-run` to see them first).
 
 ### Modes: full and lite
 
