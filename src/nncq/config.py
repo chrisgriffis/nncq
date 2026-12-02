@@ -137,7 +137,7 @@ class Settings:
     lite: bool              # NNCQ_MODE=lite: no torch, no models, no GPU (keyword + graph + data xref only)
     uml: bool               # build the UML/SysML model at index time (else on demand: nncq uml init / uml_build)
     public: bool            # NNCQ_PUBLIC: read-only public demo (no token, no write tools, no pause/resume)
-    start: str              # NNCQ_START: dashboard hash a bare URL opens on (e.g. the hosted demo's tour start)
+    start: str              # NNCQ_START: dashboard hash a bare URL opens on (default: dashboard.START while only the sample is there)
     tour: str               # NNCQ_TOUR: first (guided tour on a browser's first visit) | refresh (also on a hard refresh) | off
 
 

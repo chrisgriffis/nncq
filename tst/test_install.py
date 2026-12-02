@@ -85,7 +85,7 @@ def test_install_ends_on_the_dashboard_tour_not_a_codebase_question(home, monkey
                               dirs=None, index=False, no_sample=True, no_start=False, no_browser=False, agents="",
                               copilot=False)
     assert init.main(a) == 0
-    assert seen == {"r": None, "port": "17002", "opened": "http://x/"}
+    assert seen == {"r": None, "port": "17002", "opened": "http://x/?tour=1"}      # the tour even if this browser saw it
 
 
 def _post(port: int, path: str, headers: dict) -> int:
@@ -123,3 +123,16 @@ def test_background_server_hands_the_port_to_an_agents_stdio_copy(tmp_path):
     finally:
         if bg.poll() is None:
             bg.kill()
+
+
+def test_a_bare_url_opens_on_the_sample_view_until_there_is_a_codebase_of_ones_own(home, monkeypatch):
+    from nncq import dashboard, repos
+    monkeypatch.setattr(repos, "sample_name", lambda: repos.SAMPLE)
+    monkeypatch.setattr(repos, "load", lambda: {})                       # a new install: the sample only
+    assert dashboard.start_view(config.settings()) == dashboard.START
+    monkeypatch.setattr(repos, "load", lambda: {repos.SAMPLE: None})     # the demo home: the sample is its profile
+    assert dashboard.start_view(config.settings()) == dashboard.START
+    monkeypatch.setattr(repos, "load", lambda: {"my-service": None})     # one of the user's: where they left off
+    assert dashboard.start_view(config.settings()) == ""
+    monkeypatch.setenv("NNCQ_START", "#v=sym")
+    assert dashboard.start_view(config.settings()) == "#v=sym"

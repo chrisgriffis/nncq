@@ -38,6 +38,23 @@ def share_meta(request: Request) -> str:
     return "".join(f'<meta {k}="{n}" content="{escape(v, quote=True)}">' for k, n, v in tags)
 
 
+# the view a bare URL opens on while the sample is the only codebase (a new install, the demo): Model explorer on the
+# class view of python/orbitkit_tools/frames.py, Symbol explorer on DecodeResult in Decoder.h, the guided tour's
+# question in the ask box, symbol tab, panes synced. NNCQ_START replaces it.
+START = ("#m=%2Fuml%2Fview%2Fview%253Aclass%253A*%257Cpath%253Dpython%252Forbitkit_tools%252Fframes.py"
+         "&s=orbitkit%3A%3Atelemetry%3A%3ADecodeResult"
+         "&p=libs%2Ftelemetry%2Finclude%2Forbitkit%2Ftelemetry%2FDecoder.h&q=where+are+frames+with+a+bad+CRC+dropped&v=sym")
+
+
+def start_view(s: config.Settings) -> str:
+    """NNCQ_START, else START while the sample is the only codebase; '' once there is one of the user's (a bare URL
+    then opens where they left off)."""
+    if s.start:
+        return s.start
+    from nncq import repos
+    return START if repos.sample_name() and set(repos.load()) <= {repos.SAMPLE} else ""
+
+
 def routes(snapshot, control, tool=None) -> list[Route]:
     """snapshot() -> dict for /api/status; control(action, repo) -> dict for POST /api/<action>;
     tool(name, args) -> awaitable dict for POST /api/tool/<name> (the search and symbol pages)."""
@@ -46,8 +63,8 @@ def routes(snapshot, control, tool=None) -> list[Route]:
         html = HTML.replace("/*__CODEVIEW__*/", codeview_js())
         s = config.settings()
         js = f"<script>window.NNCQ_CFG={json.dumps(page_cfg(s, request.headers))}</script>"
-        if s.start.startswith("#"):     # NNCQ_START: the view a bare URL opens on (the hosted demo)
-            js += f"<script>if(!location.hash)history.replaceState(null,'',location.pathname+location.search+{json.dumps(s.start)})</script>"
+        if (sv := start_view(s)).startswith("#"):         # the view a bare URL opens on
+            js += f"<script>if(!location.hash)history.replaceState(null,'',location.pathname+location.search+{json.dumps(sv)})</script>"
         html = html.replace("<title>nncq</title>", "<title>nncq</title>" + share_meta(request), 1)
         return HTMLResponse(html.replace("<style>", js + "<style>", 1), headers=NO_STORE)
 
@@ -90,12 +107,12 @@ def hard_refresh(headers) -> bool:
 def page_cfg(s: config.Settings, headers) -> dict:
     """What the page needs from the server: the guided tour setting (NNCQ_TOUR), whether this load is a hard
     refresh that should replay it, lite mode (the tour then explains semantic search instead of showing it), the
-    sample codebase the tour runs on, and whether codebases can be added from the page (not in the demo home or a
+    sample codebase the tour runs on and the view it ends on (START), and whether codebases can be added from the page (not in the demo home or a
     public demo: demo mode, which the title bar tags)."""
     from nncq import repos
     demo = s.public or config.HOME.resolve() == config.DEMO.resolve()
     return {"tour": s.tour, "hard": s.tour == "refresh" and hard_refresh(headers), "lite": s.lite,
-            "sample": repos.sample_name(), "add": not demo, "demo": demo}
+            "sample": repos.sample_name(), "add": not demo, "demo": demo, "show": START}
 
 
 def app(snapshot, control, tool=None, extra: list[Route] | None = None) -> Starlette:
@@ -1413,10 +1430,9 @@ function tourStart(){if(TOUR.on||!CFG.sample)return;help(false);dlgClose();if(do
  TOUR.i=0;TOUR.ok=true;tDraw();TOUR.t0=0;TOUR.snap[0]=tSnap();TOUR.teaseP=tTease();clearInterval(TOUR.tick);TOUR.tick=setInterval(tLayout,350);addEventListener('resize',tLayout)}
 /* the sample set out to explore: the tour's question answered, the code that drops bad frames with its callers, and its
    class diagram, every pane open and Sync views on */
+/* the tour's end on the sample (the demo, a new install): every pane open on START, the view a new install's bare URL opens on */
 async function tShow(){await Promise.race([TOUR.teaseP,sleep(15000)]);if(TOUR.on||!await tSample())return;PANES.forEach(p=>setCol(p,false));if(!syncOn){syncOn=true;syncUi()}
- const k='class:orbitkit::telemetry::FramedDecoder',h=new URLSearchParams({q:'where are frames with a bad CRC dropped',
-  s:'orbitkit::telemetry::FramedDecoder::decode',p:'libs/telemetry/src/Decoder.cpp',v:'sym',m:'/uml/view/'+encodeURIComponent('view:'+k)+'?view='+encodeURIComponent(k)});
- history.replaceState(null,'','#'+h);await applyHash();if(TOUR.on)return;await tMode('callers')}
+ history.replaceState(null,'',CFG.show);await applyHash();if(TOUR.on)return;await tMode('outline')}
 /* ends: remembers it was seen (or to show it next time) and puts back what it found: codebase, ask, selection, view,
    diagram, panes. stay: keeps the sample open with every pane expanded */
 function tEnd(stay){const again=!!($('#tagain')||{}).checked;localStorage.setItem('nncq.tour',again?'again':'done');
@@ -1436,6 +1452,7 @@ addEventListener('keydown',e=>{if(!TOUR.on)return;const k=e.key;if(e.repeat&&k!=
 $('#tbtn').onclick=tourStart;if(!CFG.sample){$('#tbtn').hidden=true;$('#htour').hidden=true}
 TOUR.want=(()=>{if(!CFG.sample)return false;const q=QS.get('tour');if(q==='1')return true;if(q==='0'||CFG.tour==='off'||QS.get('debug')==='1'||QS.has('collapse'))return false;
  if(CFG.hard)return true;const s=localStorage.getItem('nncq.tour');return !s||s==='again'})();
+if(QS.has('tour')){const u=new URLSearchParams(location.search);u.delete('tour');history.replaceState(null,'',location.pathname+(u.toString()?'?'+u:'')+location.hash)}   /* once: a reload doesn't replay it */
 document.addEventListener('click',e=>{const s=e.target.closest('summary');if(s&&!e.target.closest('.tw'))e.preventDefault()},true);new MutationObserver(()=>rzApply($('#answer'))).observe($('#answer'),{childList:true});rzApply();segs();recent();srecent();layout();syncUi();localStorage.removeItem('nncq.mpin');   /* the old pin is gone */
 {const h0=new URLSearchParams(location.hash.slice(1)),m0=(h0.get('m')||'').replace(/^#/,''),s0=h0.get('s')||'';
  const nt=(performance.getEntriesByType('navigation')[0]||{}).type;

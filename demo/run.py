@@ -27,11 +27,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = "orbitkit"
-# dashboard state to open on: Model explorer on the class view of python/orbitkit_tools/frames.py, Symbol explorer on
-# DecodeResult in Decoder.h, the guided tour's question in the ask box, symbol tab, panes synced (the default)
-START = ("#m=%2Fuml%2Fview%2Fview%253Aclass%253A*%257Cpath%253Dpython%252Forbitkit_tools%252Fframes.py"
-         "&s=orbitkit%3A%3Atelemetry%3A%3ADecodeResult"
-         "&p=libs%2Ftelemetry%2Finclude%2Forbitkit%2Ftelemetry%2FDecoder.h&q=where+are+frames+with+a+bad+CRC+dropped&v=sym")
 
 
 def nncq(*args: str) -> list[str]:
@@ -104,7 +99,7 @@ def run(a, url: str, config) -> int:
     if h and REPO in h.get("repos", []):
         print(f"== demo already running: {url}")
         if not a.no_browser:
-            webbrowser.open(url + START)
+            webbrowser.open(url)
         return 0
 
     from nncq import install
@@ -132,15 +127,14 @@ def run(a, url: str, config) -> int:
     if a.prepare:
         return 0
 
-    os.environ.setdefault("NNCQ_START", START)     # a bare URL opens the tour too (the hosted demo)
     print(f"== starting the demo server on {url}  (Ctrl+C stops it)")
     srv = serve(url)
     if srv is None:
         return 1
     try:
-        print(f"== demo ready: {url}{START}")
+        print(f"== demo ready: {url}")
         if not a.no_browser:
-            webbrowser.open(url + START)
+            webbrowser.open(url)
         return srv.wait()
     except KeyboardInterrupt:
         return 0
