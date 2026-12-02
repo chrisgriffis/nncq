@@ -143,3 +143,21 @@ def test_children_die_with_a_hard_killed_parent():
     finally:
         if parent.poll() is None:
             parent.kill()
+
+
+WRITER = """import os, sys
+from pathlib import Path
+from nncq import sysutil
+f = open(sysutil.append_fd(Path(sys.argv[1])), "w", encoding="utf-8", buffering=1)
+for i in range(3000):
+    f.write(f"{sys.argv[2]} {i:05d} " + "x" * 60 + "\\n")
+"""
+
+
+def test_processes_sharing_a_log_lose_no_lines(tmp_path):
+    """The owner, its relays and a background server all write cache/logs/server.log."""
+    log = tmp_path / "server.log"
+    ps = [subprocess.Popen([sys.executable, "-c", WRITER, str(log), w]) for w in ("a", "b", "c")]
+    assert all(p.wait(60) == 0 for p in ps)
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 9000 and all(len(x) == 2 + 6 + 60 for x in lines)

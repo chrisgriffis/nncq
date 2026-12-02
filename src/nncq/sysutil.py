@@ -58,10 +58,31 @@ def gpu_info() -> dict | None:
         return None
 
 
+def append_fd(path: Path) -> int:
+    """A write-only descriptor whose every write lands at the end of the file, atomically, so several processes can
+    share one log (the server, its relays, a background server) without overwriting each other's lines. POSIX:
+    O_APPEND. Windows: a handle with FILE_APPEND_DATA access only (the C runtime's O_APPEND seeks, then writes:
+    two processes interleave and lose lines)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not WINDOWS:
+        return os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE]
+    h = k32.CreateFileW(str(path), 0x0004 | 0x00100000, 0x7, None, 4, 0x80, None)  # APPEND_DATA|SYNCHRONIZE,
+    if h in (None, wintypes.HANDLE(-1).value):                                       # share all, OPEN_ALWAYS
+        return os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_BINARY)
+    return msvcrt.open_osfhandle(h, os.O_WRONLY | os.O_BINARY)
+
+
 def spawn(cmd: list[str], log: Path, detach: bool) -> subprocess.Popen:
     """Start a background process with output appended to log. detach: survives this process."""
     log.parent.mkdir(parents=True, exist_ok=True)
-    out = open(log, "ab")
+    out = os.fdopen(append_fd(log), "wb")
     kw: dict = {"stdout": out, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if WINDOWS:
         flags = subprocess.CREATE_NO_WINDOW

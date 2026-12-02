@@ -1302,7 +1302,7 @@ def _serve_stdio(mcp: FastMCP) -> None:
     """MCP owns the real stdout; anything else printed (ours, libraries, C code) goes to the log file."""
     config.LOG_DIR.mkdir(parents=True, exist_ok=True)
     proto = os.fdopen(os.dup(1), "wb")
-    logf = open(config.LOG_DIR / "server.log", "a", encoding="utf-8", buffering=1)
+    logf = open(sysutil.append_fd(config.LOG_DIR / "server.log"), "w", encoding="utf-8", buffering=1)  # shared
     os.dup2(logf.fileno(), 1)          # on Windows this also makes the log children's standard output
     sys.stdout = logf
     _log(f"--- nncq stdio MCP server, pid {os.getpid()}")
