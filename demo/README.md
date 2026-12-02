@@ -14,10 +14,11 @@ Don't want to install anything? The same demo runs read-only at **https://demo.n
 | Linux / macOS | `./demo.sh`               |
 
 First run: installs nncq into `../.venv` in lite mode (no torch, no GPU, about 150 MB) and fetches the
-init assets (tree-sitter parsers, the pinned Mermaid build the dashboard draws diagrams with). Every run: indexes
+install assets (tree-sitter parsers, the pinned Mermaid build the dashboard draws diagrams with). Every run: indexes
 `orbitkit/` (a second or two, incremental after that), seeds the model once, starts the server, opens the dashboard
-on http://127.0.0.1:16628/ (preset to the class view of `python/orbitkit_tools/frames.py`, `DecodeResult` in
-`Decoder.h` and the ask "where are frames with a bad CRC dropped"; `START` in `run.py`). Close the window (or Ctrl+C) to stop it.
+on http://127.0.0.1:16628/: the guided tour on a first visit, then the same start view as a new install (the class
+view of `python/orbitkit_tools/frames.py`, `DecodeResult` in `Decoder.h`, the ask "where are frames with a bad CRC
+dropped"; `START` in `src/nncq/dashboard.py`). Close the window (or Ctrl+C) to stop it.
 
 The demo is read-only: its server turns down every write (diagram and composition edits, model builds, re-indexing,
 saving files, pause / resume, adding, exporting or importing a codebase), from the dashboard and over MCP alike.
